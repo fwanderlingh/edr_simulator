@@ -66,17 +66,20 @@ def test_avoidance_is_available_in_catalog_and_reaches_goal(tmp_path, monkeypatc
     monkeypatch.setattr(avoidance, "AVOIDANCE_STAGE", "avoid")
     session = ActivitySession("4", "sensor_avoidance", duration=35, exercise_model="reference", sensor_mode=mode)
     try:
+        controller = session.laboratory.controller
+        target = session.laboratory.target
         checks = ExerciseChecks(session)
         assert not all(passed for _, passed in checks.evaluate())
         finish(session)
         assert session.outcome == "DONE"
         assert session.laboratory.done
-        assert session.sim.time < 35
+        assert session.sim.time < session.duration
         assert session.robot.wheel_velocities == (0, 0)
         path = tmp_path / "avoidance.csv"
         session.export_csv(path)
         data = rows(path)
-        assert float(data[-1]["goal_error_m"]) <= 0.05
+        assert float(data[-1]["goal_error_m"]) <= controller.eps_pos
+        assert abs(float(data[-1]["goal_heading_error_rad"])) <= controller.eps_angle
         assert data[-1]["outcome"] == "DONE"
         assert data[-1]["phase"] == "DONE"
         detour = [row for row in data if row["phase"] == "DETOUR"]
@@ -90,18 +93,19 @@ def test_avoidance_is_available_in_catalog_and_reaches_goal(tmp_path, monkeypatc
             else:
                 previous = None  # A later obstacle can require another fixed goal.
         assert {row["nominal_phase"] for row in detour} >= {"TURN", "DRIVE"}
-        assert all(row["target_x_m"] == "3.0" and row["target_y_m"] == "0.0" for row in data)
-        assert float(data[-1]["active_target_x_m"]) == 3
+        assert all(tuple(float(row[key]) for key in ("target_x_m", "target_y_m", "target_yaw_rad"))
+                   == pytest.approx(target) for row in data)
+        assert tuple(float(data[-1][key]) for key in (
+            "active_target_x_m", "active_target_y_m", "active_target_yaw_rad")) == pytest.approx(target)
         assert all(max(abs(float(row["left_rad_s"])), abs(float(row["right_rad_s"])))
-                   <= 5 + 1e-12 for row in data)
+                   <= controller.wheel_max + 1e-12 for row in data)
         assert float(data[-1]["left_rad_s"]) == float(data[-1]["right_rad_s"]) == 0
         assert all(passed for _, passed in checks.evaluate())
     finally:
         session.close()
 
 
-@pytest.mark.parametrize("task,expected", [("arm_forward", "OK"), ("arm_inverse", "OK"),
-                                           ("arm_control", "DONE")])
+@pytest.mark.parametrize("task,expected", [("arm_forward", "OK"), ("arm_control", "DONE")])
 def test_arm_catalog_evaluates_stays_open_and_exports(task, expected, tmp_path):
     session = ActivitySession("5", task, duration=10, exercise_model="reference")
     try:
@@ -117,15 +121,11 @@ def test_arm_catalog_evaluates_stays_open_and_exports(task, expected, tmp_path):
         assert data[-1]["outcome"] == expected
         assert float(data[-1]["q1_dot_rad_s"]) == float(data[-1]["q2_dot_rad_s"]) == 0
         if task == "arm_control":
-            assert float(data[-1]["residual_m"]) <= 0.001
+            assert float(data[-1]["residual_m"]) <= session.laboratory.eps_pos
             assert all(max(abs(float(row[key])) for key in ("q1_rad", "q2_rad")) <= np.pi
                        for row in data)
             assert all(max(abs(float(row[key])) for key in ("q1_dot_rad_s", "q2_dot_rad_s"))
                        <= session.laboratory.controller.max_speed + 1e-12 for row in data)
-        elif task == "arm_inverse":
-            assert int(data[-1]["branch_count"]) == 2
-            for branch in session.laboratory.branches:
-                np.testing.assert_allclose(branch[-1, :2], (1, 1), atol=1e-12)
         else:
             assert session.laboratory.model_error < 1e-12
         assert all(passed for _, passed in checks.evaluate())
@@ -135,16 +135,6 @@ def test_arm_catalog_evaluates_stays_open_and_exports(task, expected, tmp_path):
         session.laboratory.step(session.dt)
         np.testing.assert_array_equal(session.laboratory.points, points)
         assert session.laboratory.time == time
-    finally:
-        session.close()
-
-
-@pytest.mark.parametrize("goal,status", [((3, 0, 0), "UNREACHABLE"), ((0, 0, 0), "DEGENERATE")])
-def test_arm_inverse_goal_fields_drive_special_cases(goal, status):
-    session = ActivitySession("5", "arm_inverse", goal=goal, exercise_model="reference")
-    try:
-        finish(session)
-        assert session.outcome == status
     finally:
         session.close()
 

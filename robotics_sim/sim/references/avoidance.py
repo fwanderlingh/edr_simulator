@@ -86,7 +86,7 @@ class ReferenceObstacleSupervisor(ObstacleSupervisor):
             self.phase = "DETOUR"
         if self.phase == "DETOUR":
             # Reuse TURN/DRIVE/ALIGN and both arrival tolerances from Lesson 3.
-            command = self.goal_command(pose, self.detour_goal)
+            [v_m, w_m] = self.goal_command(pose, self.detour_goal)
             if self.goal_controller_done:
                 # self.detour_goal = None
                 self.phase = "GO"
@@ -101,7 +101,7 @@ class ReferenceObstacleSupervisor(ObstacleSupervisor):
                 self.advance_allowed = False
             elif front_distance >= self.d_out:
                 self.advance_allowed = True
-            if command[0] > 0 and not self.advance_allowed:
-                return 0.0, command[1]
-            return command
+            if v_m > 0 and not self.advance_allowed:
+                return 0.0, w_m
+            return [v_m, w_m]
         return self.goal_command(pose, goal)

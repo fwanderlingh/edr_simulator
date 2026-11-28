@@ -17,6 +17,7 @@ from .session import ACTIVITY_FILES, ActivitySession, DESCRIPTIONS, LESSONS, TAS
 from .sim.camera import Camera
 from .sim.scene_renderer import SceneRenderer
 from .exercises.lesson04.gui import SENSOR_EXERCISES, ESTIMATION_STAGES
+from .exercises.lesson05 import kinematics as arm_kinematics
 from .preferences import DEFAULT_PATH, load_preferences, save_preferences
 from .experiment_data import capture_experiment
 from .exercise_checks import ExerciseChecks
@@ -538,7 +539,8 @@ class SimulatorApp:
         if changed_task and editable_target and not preserve_target:
             default = ((1, 0.5, 90) if task == "drive_goal" else
                        (-1, 0, 0) if task == "drive_goal_behind" else
-                       (3, 0, 0) if task in ("sensor_front_stop", "sensor_avoidance") else (1, 1, 0))
+                       (3, 0, 0) if task in ("sensor_front_stop", "sensor_avoidance") else
+                       (*arm_kinematics.DEFAULT_TARGET, 0))
             for variable, value in zip((self.goal_x, self.goal_y, self.goal_yaw), default):
                 variable.set(str(value))
         try:
@@ -650,6 +652,9 @@ class SimulatorApp:
                 files += "\nStop controller: robotics_sim/exercises/lesson04/rangefinder.py"
             elif self.session.laboratory.stage == "avoid":
                 files += "\nGoal controller: robotics_sim/exercises/lesson03/control.py"
+        elif self.lesson_id == "5":
+            if task == "arm_control":
+                files += "\nGeometry and initial joints: robotics_sim/exercises/lesson05/kinematics.py"
         elif self.lesson_id != "1" and task not in ("drive_proportional", "sensor_front_stop", "sensor_lidar"):
             scene_path = f"robotics_sim/exercises/lesson{int(self.lesson_id):02d}/" + (
                 "gui.py" if self.session.laboratory is not None else "activity.py")
@@ -678,6 +683,11 @@ class SimulatorApp:
         self._accumulator = 0
         lesson, task = self._reload_target or (self.lesson_id, self.session.task)
         try:
+            use_arm_default = lesson == "5" and (
+                float(self.goal_x.get()), float(self.goal_y.get())) == tuple(arm_kinematics.DEFAULT_TARGET)
+        except ValueError:
+            use_arm_default = False
+        try:
             reload_lesson(lesson)
         except Exception as error:
             self._reload_failed = True
@@ -685,6 +695,9 @@ class SimulatorApp:
             self._update_status()
             self._redraw()
             return
+        if use_arm_default:
+            for variable, value in zip((self.goal_x, self.goal_y), arm_kinematics.DEFAULT_TARGET):
+                variable.set(str(value))
         self.lesson_id = lesson
         self.lesson.set(LESSONS[lesson])
         self.tasks.configure(values=list(TASKS[lesson].values()))
@@ -1113,7 +1126,7 @@ class SimulatorApp:
         laboratory = self.session.laboratory
         chains = ()
         if self.session.lesson == "5":
-            chains = laboratory.branches if len(laboratory.branches) else (laboratory.points,)
+            chains = (laboratory.points,)
         ground_paths = ()
         if self.session.task == "square":
             ground_paths = (([(0, 0), (2, 0), (2, 2), (0, 2), (0, 0)], "#b5660b"),)
@@ -1154,8 +1167,8 @@ class SimulatorApp:
             for index, chain in enumerate(chains):
                 color = "#087f83" if index == 0 else "#8558ae"
                 for start, end in zip(chain, chain[1:]):
-                    self._line(start, end, "#263f4b", width=11)
-                    self._line(start, end, color, width=8)
+                    self._line(start, end, "#263f4b", width=26)
+                    self._line(start, end, color, width=23)
                 for joint in chain:
                     point = self.camera.project(joint)
                     if point is not None:

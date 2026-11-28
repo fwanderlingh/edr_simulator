@@ -24,7 +24,8 @@ LESSON_MODULES = {
           "exercises.lesson04.sensors.suite", "exercises.lesson04.estimation",
           "exercises.lesson04.rangefinder", "exercises.lesson04.avoidance",
           "exercises.lesson04.gui", "exercises.lesson04.activity"),
-    "5": ("exercises.lesson05.kinematics", "exercises.lesson05.control", "exercises.lesson05.gui"),
+    "5": ("exercises.lesson05._runtime", "exercises.lesson05.kinematics",
+          "exercises.lesson05.control", "sim.references.planar_arm", "exercises.lesson05.gui"),
     "8": ("exercises.lesson08.activity",),
 }
 

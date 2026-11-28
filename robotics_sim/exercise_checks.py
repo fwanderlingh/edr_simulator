@@ -90,19 +90,9 @@ class ExerciseChecks:
             if task == "arm_forward":
                 return (("Model evaluated", lab.evaluated),
                         ("Forward endpoint error ≤ 0.000001 m", lab.model_error is not None and lab.model_error <= 1e-6))
-            if task == "arm_inverse":
-                special = lab.outcome in ("UNREACHABLE", "DEGENERATE")
-                return (
-                    ("All distinct IK branches or target edge case handled", lab.outcome in ("OK", "UNREACHABLE", "DEGENERATE")),
-                    ("Each branch reaches the target (≤ 0.000001 m)", lab.evaluated and (special or
-                     bool(lab.branch_solutions) and all(np.linalg.norm(lab.plant.forward(q) - lab.target_xy) <= 1e-6
-                                                       for q in lab.branch_solutions))),
-                    ("Forward model agrees with the plant", lab.evaluated and (special or
-                     lab.model_error is not None and lab.model_error <= 1e-6)),
-                )
             return (
                 ("Controller reached DONE", lab.outcome == "DONE"),
-                ("Endpoint residual ≤ 0.001 m", lab.evaluated and lab.residual <= 1e-3),
+                (f"Endpoint residual ≤ {lab.eps_pos:g} m", lab.evaluated and lab.residual <= lab.eps_pos),
                 ("Joint positions and speeds stay within limits", ran and all(
                     max(abs(row[7]), abs(row[8])) <= math.pi and
                     max(abs(row[14]), abs(row[15])) <= lab.controller.max_speed + 1e-9

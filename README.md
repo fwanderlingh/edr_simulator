@@ -110,8 +110,8 @@ exercise, the app shows
 | 3 | `robotics_sim/exercises/lesson03/waypoint.py` | `StudentWaypointController.wheel_command` (sequence the pose controller) |
 | 4 | `robotics_sim/exercises/lesson04/rangefinder.py` | `StudentRangeStop.command` (front stop and hysteresis) |
 | 4 | `robotics_sim/exercises/lesson04/avoidance.py` | `StudentSectors.summarize`, `StudentObstacleSupervisor.command` |
-| 5 | `robotics_sim/exercises/lesson05/kinematics.py` | `StudentPlanarArm.forward`, `inverse`, `jacobian` |
-| 5 | `robotics_sim/exercises/lesson05/control.py` | `StudentArmController.velocity` |
+| 5 | `robotics_sim/exercises/lesson05/kinematics.py` | `StudentPlanarArm.forward`, `jacobian` |
+| 5 | `robotics_sim/exercises/lesson05/control.py` | `StudentArmController.joint_velocities` |
 
 Finished solutions are provided by the instructor.
 ## Using the desktop app
@@ -296,10 +296,10 @@ title and implementation panel identify the simulator folder in use.
 ### Lesson 5: planar arm
 
 [Lesson 5 exercise details](robotics_sim/exercises/lesson05/README.md) connect
-the guided derivation to **Forward kinematics: endpoint**,
-**Inverse kinematics: two branches**, and **Control the end-effector** in the
+the guided derivation to **Forward kinematics: endpoint** and
+**Control the end-effector** in the
 desktop app. Complete the arm model and controller methods, select the student
-model and inspect endpoint predictions, inverse branches, residuals and joint
+model and inspect endpoint predictions, residuals and joint
 limits in the shared scene. **Export CSV** records the numerical evidence.
 
 ### Lesson 8: Escape the Lab scene preview

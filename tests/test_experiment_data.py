@@ -10,7 +10,7 @@ from robotics_sim.session import ActivitySession
 
 @pytest.mark.parametrize("lesson,task", [
     ("3", "drive_waypoints"), ("4", "sensor_estimation_curve"),
-    ("4", "sensor_lidar"), ("5", "arm_inverse"), ("5", "arm_control"),
+    ("4", "sensor_lidar"), ("5", "arm_forward"), ("5", "arm_control"),
 ])
 def test_snapshot_detaches_and_matches_csv(lesson, task, tmp_path):
     session = ActivitySession(lesson, task, duration=0.2, dt=0.05)

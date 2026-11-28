@@ -13,6 +13,49 @@ pytestmark = pytest.mark.skipif(os.environ.get("ROBOTICS_SIM_GUI_TEST") != "1",
                                 reason="Set ROBOTICS_SIM_GUI_TEST=1 with a desktop or Xvfb.")
 
 
+def test_arm_ui_reads_exercise_defaults_and_preserves_explicit_targets(tmp_path, monkeypatch):
+    import tkinter as tk
+    import robotics_sim.app as application
+    from robotics_sim.exercises.lesson05 import control, kinematics
+    from robotics_sim.session import TASKS
+
+    monkeypatch.setattr(kinematics, "DEFAULT_INITIAL", (.4, -.2))
+    monkeypatch.setattr(kinematics, "DEFAULT_TARGET", (.8, .7))
+    root = tk.Tk()
+    root.withdraw()
+    app = application.SimulatorApp(root, lesson="5", settings_path=tmp_path / "arm-settings.json")
+    try:
+        assert tuple(app.session.laboratory.q) == (.4, -.2)
+        assert (float(app.goal_x.get()), float(app.goal_y.get())) == (.8, .7)
+        assert "gui.py" not in app.edit_file.cget("text")
+        app.task.set(TASKS["5"]["arm_control"])
+        app.load_task()
+        assert "kinematics.py" in app.edit_file.cget("text")
+        assert "control.py" in app.edit_file.cget("text")
+        assert "gui.py" not in app.edit_file.cget("text")
+
+        def saved_settings(lesson):
+            assert lesson == "5"
+            monkeypatch.setattr(kinematics, "DEFAULT_INITIAL", (.3, -.1))
+            monkeypatch.setattr(kinematics, "DEFAULT_TARGET", (1.2, .6))
+            monkeypatch.setattr(control, "MAX_SPEED", .2)
+
+        monkeypatch.setattr(application, "reload_lesson", saved_settings)
+        app.reload_exercise()
+        assert (float(app.goal_x.get()), float(app.goal_y.get())) == (1.2, .6)
+        assert tuple(app.session.laboratory.target_xy) == (1.2, .6)
+        assert tuple(app.session.laboratory.q) == (.3, -.1)
+        assert app.session.laboratory.controller.max_speed == .2
+
+        app.goal_x.set(".5")
+        app.goal_y.set(".9")
+        app.load_task()
+        app.reload_exercise()
+        assert tuple(app.session.laboratory.target_xy) == (.5, .9)
+    finally:
+        app.close()
+
+
 def test_lesson4_stages_use_the_same_ui_with_explicit_model_labels(tmp_path, monkeypatch):
     import tkinter as tk
     from robotics_sim.app import SimulatorApp
@@ -1140,7 +1183,7 @@ def test_practical_goals_sensors_and_arm_share_the_desktop_app(tmp_path):
 
 
 @desktop_process
-def test_arm_shadows_move_show_both_ik_branches_and_reset(tmp_path):
+def test_arm_shadows_move_and_reset(tmp_path):
     import tkinter as tk
     from robotics_sim.app import SimulatorApp, enable_high_dpi
     from robotics_sim.session import LESSONS, TASKS
@@ -1167,12 +1210,6 @@ def test_arm_shadows_move_show_both_ik_branches_and_reset(tmp_path):
         moved = visible_shadows()
         assert moved == initial  # Retain the canvas items as joints move.
         assert any(app.canvas.coords(item) != before[key] for key, item in moved.items())
-        app.task.set(TASKS["5"]["arm_inverse"])
-        app.load_task()
-        app.single_step()
-        app._render()
-        assert len(app.session.laboratory.branches) == 2
-        assert len(visible_shadows()) == 12
         app.load_task()
         app._render()
         assert len(visible_shadows()) == 6

@@ -27,7 +27,7 @@ def capture_experiment(session):
         metadata["exercise_stage"] = laboratory.stage
         metadata["exercise_model"] = laboratory.model_name
     if session.lesson == "5":
-        for key, name in (("arm_points", "points"), ("arm_branches", "branches"),
+        for key, name in (("arm_points", "points"),
                           ("arm_predictions", "predictions"), ("arm_target", "target")):
             value = getattr(laboratory, name)
             metadata[key] = value.tolist() if hasattr(value, "tolist") else deepcopy(value)

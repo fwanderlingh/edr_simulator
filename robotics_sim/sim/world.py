@@ -29,6 +29,26 @@ class World:
             physicsClientId=client,
         )
 
+    def add_cylinder(self, pose, *, radius=0.25, height=0.5, color=(0.9, 0.5, 0.15, 1), mass=0):
+        """Add a cylinder centred at pose, with its axis along local z."""
+        self.physics.require_connection()
+        dimensions = np.asarray((radius, height), dtype=float)
+        if dimensions.shape != (2,) or not np.all(np.isfinite(dimensions)) or np.any(dimensions <= 0):
+            raise ValueError("Cylinder radius and height must be finite positive lengths.")
+        if not np.isfinite(mass) or mass < 0:
+            raise ValueError("Mass must be finite and nonnegative.")
+        radius, height = dimensions
+        client = self.physics.client
+        collision = bullet.createCollisionShape(bullet.GEOM_CYLINDER,
+            radius=radius, height=height, physicsClientId=client)
+        visual = bullet.createVisualShape(bullet.GEOM_CYLINDER,
+            radius=radius, length=height, rgbaColor=color, physicsClientId=client)
+        return bullet.createMultiBody(
+            baseMass=mass, baseCollisionShapeIndex=collision, baseVisualShapeIndex=visual,
+            basePosition=pose.position, baseOrientation=matrix_to_quaternion(pose.matrix()[:3, :3]),
+            physicsClientId=client,
+        )
+
     def close(self):
         self.physics.close()
 

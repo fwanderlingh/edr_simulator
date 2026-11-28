@@ -3,30 +3,24 @@
 import math
 import numpy as np
 
+from ._runtime import PlanarArm
 
-class StudentPlanarArm:
-    def __init__(self, l1=1.0, l2=1.0):
-        if not all(math.isfinite(x) and x > 0 for x in (l1, l2)):
-            raise ValueError("Link lengths must be finite and positive.")
-        self.l1, self.l2 = l1, l2
 
+# Shared geometry and scene settings for student and reference activities.
+# Save changes and click Reload exercise; gui.py requires no student edits.
+L1 = 0.5                       # first link length [m]
+L2 = 0.5                       # second link length [m]
+DEFAULT_INITIAL = (0.2, 0.5)    # initial (q1, q2) [rad], within [-pi, pi]
+DEFAULT_TARGET = (0.5, 0.5)     # default endpoint target (x, y) [m]; editable in the UI
+
+
+class StudentPlanarArm(PlanarArm):
     def forward(self, q):
         """Return a 2-element endpoint array; q2 is relative to link 1."""
         # TODO: compose the two planar link vectors.
         # TODO: implement the behavior described above.
         raise NotImplementedError(
             "Complete StudentPlanarArm.forward in exercises/lesson05/kinematics.py"
-        )
-
-    def inverse(self, target):
-        """Return both 2-element joint solutions, or [] if unreachable.
-
-        Handle the infinitely folded equal-link origin with ValueError.
-        """
-        # TODO: check reachability, then construct both geometric branches.
-        # TODO: implement the behavior described above.
-        raise NotImplementedError(
-            "Complete StudentPlanarArm.inverse in exercises/lesson05/kinematics.py"
         )
 
     def jacobian(self, q):

@@ -5,6 +5,22 @@ Planar arm** and choose an activity. Use **Student** for your implementation and
 **reference** for comparison after your own attempt. Save source changes and
 click **Reload exercise** before repeating the experiment.
 
+Experiment settings are at the top of the exercise files:
+
+- [kinematics.py](kinematics.py): `L1`, `L2` (metres), `DEFAULT_INITIAL`
+  (joint angles in radians), and `DEFAULT_TARGET` (endpoint coordinates in metres).
+- [control.py](control.py): `GAIN`, `DAMPING`, `MAX_SPEED` (rad/s), and `EPS_POS`
+  (arrival tolerance in metres).
+
+Both links default to 0.5 m, with endpoint target `(0.5, 0.5)` m.
+Both student and reference activities use these settings. The target can also
+be entered in the **TARGET** panel. Save changes and click **Reload exercise**;
+all source edits for this lesson belong in these two exercise files.
+
+The supplied base classes in `_runtime.py` initialize and validate the model and
+controller settings. `StudentPlanarArm` and `StudentArmController` inherit that
+initialization; complete the exercise methods in their respective files.
+
 ## Part I: predict, implement and inspect
 
 1. Solve the guided forward-kinematics exercise in the notes. Compose the
@@ -15,44 +31,41 @@ click **Reload exercise** before repeating the experiment.
    independent plant; the purple endpoint is your prediction. The result is
    `OK` or `CHECK`, with the numerical error in the measurements panel.
 3. Repeat for the guided exercise's configurations by changing `DEFAULT_INITIAL`
-   in `gui.py` and reloading the exercise. Export the CSV and compare predicted
+   in `kinematics.py` and reloading the exercise. Export the CSV and compare predicted
    and measured endpoint positions.
 
 Unfinished student methods report the method to complete; loading the exercise
 still leaves the scene available for inspection. The app does not silently
 substitute a reference solution for student code.
 
-**Inverse kinematics: two branches** remains available as an optional extension.
-Its analytic inverse and special cases are outside the introductory activity;
-`StudentPlanarArm.inverse` is not required for forward kinematics or control.
-
 ## Part II: control the endpoint
 
 Implement `StudentPlanarArm.jacobian` in [kinematics.py](kinematics.py), then
-`StudentArmController.velocity` in [control.py](control.py). First derive the
+`StudentArmController.joint_velocities` in [control.py](control.py). First derive the
 Jacobian and reason about the allowed endpoint directions in a singular pose.
-The controller computes Cartesian error and the desired endpoint velocity, then
-uses the ready-made `joint_velocity` function from the notes' appendix to obtain
-joint velocities. Copy that function into `control.py` before the controller
-class; its numerical derivation is not part of the exercise. Apply a common
-speed scale to respect `max_speed`.
+The controller computes Cartesian error and the desired endpoint velocity. The
+supplied `pseudoinverse(J, damping)` function is already imported in `control.py`.
+Apply it to `self.model.jacobian(q)`, passing `self.damping`. It returns the damped
+pseudoinverse matrix; multiply that matrix by the desired Cartesian velocity
+using `@` to obtain joint velocities. Its numerical implementation is supplied;
+complete the feedback and apply a common speed scale to respect `max_speed`.
 
 Choose **Control the end-effector**, enter the desired target, apply Reset and
 press **Start**. Pause or single-step to inspect the transient. The duration is
 a timeout, not a prescribed arrival time. The initial joints are `(0.2, 0.5)`,
-with a 1 mm Cartesian completion tolerance. Exported values include joint
+with `EPS_POS = 0.001` m as the default Cartesian completion tolerance. Exported values include joint
 configuration, actual endpoint, residual, joint speed and outcome.
 
 Compare `DONE`, `TIMEOUT`, `JOINT_LIMIT` and `UNREACHABLE`; a stopped arm need not
 have reached its target. Joints are limited to `[-pi, pi]` and speeds to the
-controller's `max_speed`. Reduce `max_speed` in the `ArmActivity` configuration in
-`gui.py`, save, click **Reload exercise** and repeat with the same target. Keep
-the default `damping`. To observe a singular configuration, set `DEFAULT_INITIAL`
-in [gui.py](gui.py) to `(0, 0)` and target `(1, 0)`, reload and reset. Compare the
+controller's `max_speed`. Reduce `MAX_SPEED` in [control.py](control.py), save,
+click **Reload exercise** and repeat with the same target. Keep the default
+`DAMPING`. To observe a singular configuration, set `DEFAULT_INITIAL` in
+[kinematics.py](kinematics.py) to `(0, 0)` and target `(0.5, 0)`, reload and reset. Compare the
 nonzero residual with a repeat from a bent configuration.
 
 The plant integrates prescribed joint velocities. The common application draws
 the chain, goals and predictions; it does not simulate contact, grasp forces or
-collision-free motion between inverse-kinematics branches. Instructor models are
+collision-free paths. Instructor models are
 kept separately in the simulator's [reference package](../../sim/references/planar_arm.py), and worked results are in the
 notes' final appendix.

@@ -9,13 +9,10 @@ import math
 import numpy as np
 
 from robotics_sim import Pose, Velocity
+from . import control, kinematics
 from .control import StudentArmController
 from .kinematics import StudentPlanarArm
 from robotics_sim.sim.references.planar_arm import ReferenceArmController, ReferencePlanarArm
-
-
-DEFAULT_INITIAL = (0.2, 0.5)
-DEFAULT_TARGET = (1.0, 1.0)
 
 
 def finite_vector(value, size, name):
@@ -28,14 +25,15 @@ def finite_vector(value, size, name):
 class ArmBase:
     """Fixed mounting frame used by the session's common pose/stop interfaces."""
 
-    def __init__(self, world):
+    def __init__(self, world, *, height=0.2):
         self.world = world
-        self.body_id = world.add_box(Pose(z=0.07), size=(0.18, 0.18, 0.14),
-                                     color=(0.16, 0.24, 0.31, 1))
+        self.height = height
+        self.body_id = world.add_cylinder(Pose(z=height / 2), radius=0.09, height=height,
+                                          color=(0.16, 0.34, 0.31, 1))
         self.command = Velocity()
 
     def pose(self):
-        return Pose(z=0.15)
+        return Pose(z=self.height)
 
     def set_velocity(self, vx=0.0, vy=0.0, omega=0.0, *, frame="body"):
         if vx or vy or omega:
@@ -47,42 +45,49 @@ class ArmBase:
 
 
 class ArmActivity:
-    """Forward, inverse and endpoint-control exercises for a fixed 2R arm.
+    """Forward kinematics and endpoint-control exercises for a fixed 2R arm.
 
     ``step`` advances only the kinematic activity; ActivitySession owns the
     shared physics clock and calls ``world.physics.step`` exactly once.
     """
 
-    tasks = ("arm_forward", "arm_inverse", "arm_control")
+    tasks = ("arm_forward", "arm_control")
     extra_columns = ("q1_rad", "q2_rad", "tip_x_m", "tip_y_m", "target_x_m",
                      "target_y_m", "residual_m", "q1_dot_rad_s", "q2_dot_rad_s",
-                     "model_error_m", "branch_count", "outcome")
+                     "model_error_m", "outcome")
     height = 0.2
 
-    def __init__(self, world, task, model="reference", *, initial=DEFAULT_INITIAL,
-                 target=DEFAULT_TARGET, damping=0.05, max_speed=1.0):
+    def __init__(self, world, task, model="reference", *, initial=None,
+                 target=None, gain=None, damping=None, max_speed=None, eps_pos=None):
         if task not in self.tasks:
-            raise ValueError("Choose a forward, inverse or control arm activity.")
+            raise ValueError("Choose a forward-kinematics or control arm activity.")
         if model not in ("reference", "student"):
             raise ValueError("Choose model reference or student.")
+        initial = kinematics.DEFAULT_INITIAL if initial is None else initial
+        target = kinematics.DEFAULT_TARGET if target is None else target
+        self.eps_pos = control.EPS_POS if eps_pos is None else eps_pos
+        if not math.isfinite(self.eps_pos) or self.eps_pos <= 0:
+            raise ValueError("Arrival tolerance must be finite and positive.")
         self.world, self.task, self.model_name = world, task, model
         self.q = finite_vector(initial, 2, "Initial joint configuration").copy()
         if np.any(np.abs(self.q) > math.pi):
             raise ValueError("Initial joints must be within [-pi, pi].")
         self.target_xy = finite_vector(target, 2, "Target").copy()
-        self.plant = ReferencePlanarArm()
-        self.model = StudentPlanarArm() if model == "student" else ReferencePlanarArm()
+        geometry = dict(l1=kinematics.L1, l2=kinematics.L2)
+        self.plant = ReferencePlanarArm(**geometry)
+        self.model = (StudentPlanarArm if model == "student" else ReferencePlanarArm)(**geometry)
         controller = StudentArmController if model == "student" else ReferenceArmController
-        self.controller = controller(self.model, damping=damping, max_speed=max_speed)
-        self.robot = ArmBase(world)
+        self.controller = controller(self.model,
+            gain=control.GAIN if gain is None else gain,
+            damping=control.DAMPING if damping is None else damping,
+            max_speed=control.MAX_SPEED if max_speed is None else max_speed)
+        self.robot = ArmBase(world, height=self.height)
         self.dq = np.zeros(2)
         self.time = 0.0
         self.outcome = "RUNNING"
         self.evaluated = False
         self.model_error = None
         self.predictions = ()
-        self.branches = ()
-        self.branch_solutions = ()
 
     @property
     def done(self):
@@ -111,8 +116,7 @@ class ArmActivity:
     def extra_values(self):
         tip = self.plant.forward(self.q)
         return (*self.q, *tip, *self.target_xy, self.residual, *self.dq,
-                "" if self.model_error is None else self.model_error,
-                len(self.branches), self.outcome)
+                "" if self.model_error is None else self.model_error, self.outcome)
 
     @property
     def readout(self):
@@ -124,11 +128,6 @@ class ArmActivity:
             lines.append("Press Start or Step to evaluate the selected model.")
         elif self.task == "arm_forward":
             lines.append(f"Forward error: {self.model_error:.6f} m | {self.outcome}")
-        elif self.task == "arm_inverse":
-            lines.append(f"Branches: {len(self.branches)} | {self.outcome}")
-            for index, q in enumerate(self.branch_solutions):
-                error = np.linalg.norm(self.target_xy - self.plant.forward(q))
-                lines.append(f"Branch {index + 1}: {error:.6f} m")
         else:
             lines.append(f"Residual: {self.residual:.6f} m | {self.outcome}")
             lines.append(f"Joint speeds: {self.dq[0]:.3f} / {self.dq[1]:.3f} rad/s")
@@ -151,8 +150,6 @@ class ArmActivity:
         # Do not mark the exercise evaluated before student code has succeeded.
         if self.task == "arm_forward":
             self._forward()
-        elif self.task == "arm_inverse":
-            self._inverse()
         else:
             self._control(dt)
         self.evaluated = True
@@ -164,53 +161,17 @@ class ArmActivity:
         self.model_error = float(np.linalg.norm(prediction - self.plant.forward(self.q)))
         self.outcome = "OK" if self.model_error <= 1e-6 else "CHECK"
 
-    def _inverse(self):
-        degenerate = (np.linalg.norm(self.target_xy) < 1e-12 and
-                      abs(self.plant.l1 - self.plant.l2) < 1e-12)
-        try:
-            solutions = self.model.inverse(self.target_xy)
-        except ValueError:
-            if not degenerate:
-                raise
-            self.outcome = "DEGENERATE"
-            return
-        if degenerate:
-            self.outcome = "CHECK"
-            return
-        expected = self.plant.inverse(self.target_xy)
-        solutions = tuple(finite_vector(q, 2, "IK solution") for q in solutions)
-        self.branch_solutions = solutions
-        self.branches = tuple(self.chain(q) for q in solutions)
-        if not solutions:
-            self.outcome = "CHECK" if expected else "UNREACHABLE"
-            return
-        errors, predictions, seen = [], [], []
-        valid = len(solutions) == len(expected)
-        for q in solutions:
-            actual = self.plant.forward(q)
-            prediction = finite_vector(self.model.forward(q), 2, "Forward endpoint")
-            errors.append(float(np.linalg.norm(prediction - actual)))
-            predictions.append((*prediction, self.height))
-            duplicate = any(np.linalg.norm((q - old + math.pi) % (2 * math.pi) - math.pi)
-                            < 1e-6 for old in seen)
-            seen.append(q)
-            valid = valid and np.linalg.norm(actual - self.target_xy) <= 1e-6 and not duplicate
-        self.q = solutions[0].copy()
-        self.predictions = tuple(predictions)
-        self.model_error = max(errors)
-        self.outcome = "OK" if valid and self.model_error <= 1e-6 else "CHECK"
-
     def _control(self, dt):
         radius = np.linalg.norm(self.target_xy)
         if not abs(self.plant.l1 - self.plant.l2) <= radius <= self.plant.l1 + self.plant.l2 + 1e-12:
             self.outcome = "UNREACHABLE"
             self.stop()
             return
-        if self.residual <= 1e-3:
+        if self.residual <= self.eps_pos:
             self.outcome = "DONE"
             self.stop()
             return
-        velocity = finite_vector(self.controller.velocity(self.q, self.target_xy), 2, "Joint velocity")
+        velocity = finite_vector(self.controller.joint_velocities(self.q, self.target_xy), 2, "Joint velocity")
         if np.max(np.abs(velocity)) > self.controller.max_speed + 1e-9:
             raise ValueError("The controller exceeded its configured joint-speed limit.")
         candidate = self.q + dt * velocity
@@ -219,6 +180,6 @@ class ArmActivity:
             self.stop()
             return
         self.q, self.dq = candidate, velocity
-        if self.residual <= 1e-3:
+        if self.residual <= self.eps_pos:
             self.outcome = "DONE"
             self.stop()

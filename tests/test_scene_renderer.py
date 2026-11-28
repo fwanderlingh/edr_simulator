@@ -98,7 +98,7 @@ def test_arm_shadows_follow_joints_and_stay_below_grid_and_base(yaw, pitch):
 
 
 def test_link_shadows_do_not_fill_the_elbow_and_clip_offscreen_geometry():
-    session = ActivitySession("5", "arm_inverse")
+    session = ActivitySession("5", "arm_forward")
     try:
         camera = Camera()
         camera.prepare(1000, 700)

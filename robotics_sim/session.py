@@ -39,7 +39,6 @@ TASKS = {
           "sensor_lidar": "Scan obstacles with 2D lidar",
           "sensor_avoidance": "Reach a goal and avoid an obstacle"},
     "5": {"arm_forward": "Forward kinematics: endpoint",
-          "arm_inverse": "Inverse kinematics: two branches",
           "arm_control": "Control the end-effector"},
     "8": {"escape_room_preview": "Explore the final escape-room scene"},
 }
@@ -129,14 +128,13 @@ DESCRIPTIONS["sensor_front_stop"] = (
 ACTIVITY_FILES["sensor_front_stop"] = (
     "Complete StudentRangeStop.command in rangefinder.py; select student, save and click Reload exercise.",
     "robotics_sim/exercises/lesson04/rangefinder.py")
-for task, method in (("arm_forward", "forward"), ("arm_inverse", "inverse"), ("arm_control", "jacobian")):
+for task, method in (("arm_forward", "forward"), ("arm_control", "jacobian")):
     DESCRIPTIONS[task] = {
         "arm_forward": "Predict the endpoint from the joint configuration. The teal arm follows the independent plant; compare your predicted purple point with the real endpoint.",
-        "arm_inverse": "Find both joint configurations for the target. Inspect the two branches and their residuals; also try unreachable and degenerate targets.",
         "arm_control": "Complete the Jacobian and the joint-velocity controller. Move the endpoint toward the target with damping and joint-speed limits; distinguish DONE, TIMEOUT and JOINT_LIMIT.",
     }[task]
     ACTIVITY_FILES[task] = (
-        "Complete StudentArmController.velocity and StudentPlanarArm.jacobian; save and click Reload exercise."
+        "Complete StudentArmController.joint_velocities and StudentPlanarArm.jacobian; save and click Reload exercise."
         if task == "arm_control" else f"Complete StudentPlanarArm.{method}; save and click Reload exercise.",
         "robotics_sim/exercises/lesson05/control.py" if task == "arm_control" else
         "robotics_sim/exercises/lesson05/kinematics.py")

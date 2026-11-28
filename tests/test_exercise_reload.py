@@ -118,6 +118,50 @@ for suffix, expected in (("\ndef broken(\n", SyntaxError),
 ''')
 
 
+def test_lesson5_reload_reads_settings_from_the_exercise_files(tmp_path):
+    run_in_copy(tmp_path, r'''
+from pathlib import Path
+from robotics_sim.exercise_reload import reload_lesson
+from robotics_sim.exercises.lesson05 import _runtime, control, gui, kinematics
+from robotics_sim.session import ActivitySession
+from robotics_sim.sim.references import planar_arm
+
+previous_bases = _runtime.PlanarArm, _runtime.ArmController
+
+for module, settings in (
+    (kinematics, "L1 = 1.4\nL2 = .6\nDEFAULT_INITIAL = (.4, -.2)\nDEFAULT_TARGET = (.8, .7)\n"),
+    (control, "GAIN = .8\nDAMPING = .12\nMAX_SPEED = .3\nEPS_POS = .02\n"),
+):
+    path = Path(module.__file__)
+    path.write_text(path.read_text(encoding="utf-8") + "\n" + settings, encoding="utf-8")
+reload_lesson("5")
+assert _runtime.PlanarArm is not previous_bases[0]
+assert _runtime.ArmController is not previous_bases[1]
+assert kinematics.StudentPlanarArm.__bases__ == (_runtime.PlanarArm,)
+assert control.StudentArmController.__bases__ == (_runtime.ArmController,)
+assert planar_arm.ReferencePlanarArm.__bases__ == (_runtime.PlanarArm,)
+assert planar_arm.ReferenceArmController.__bases__ == (_runtime.ArmController,)
+assert control.pseudoinverse is _runtime.pseudoinverse
+assert planar_arm.pseudoinverse is _runtime.pseudoinverse
+assert gui.ReferencePlanarArm is planar_arm.ReferencePlanarArm
+assert gui.ReferenceArmController is planar_arm.ReferenceArmController
+assert kinematics.StudentPlanarArm().l1 == 1.4
+assert control.StudentArmController(None).max_speed == .3
+for model in ("student", "reference"):
+    session = ActivitySession("5", "arm_control", exercise_model=model)
+    try:
+        lab = session.laboratory
+        assert tuple(lab.q) == (.4, -.2)
+        assert tuple(lab.target_xy) == (.8, .7)
+        assert (lab.plant.l1, lab.plant.l2) == (1.4, .6)
+        assert (lab.model.l1, lab.model.l2) == (1.4, .6)
+        assert (lab.controller.gain, lab.controller.damping, lab.controller.max_speed) == (.8, .12, .3)
+        assert lab.eps_pos == .02
+    finally:
+        session.close()
+''')
+
+
 def test_lesson4_reload_reads_the_saved_lesson3_controller_and_parameters(tmp_path):
     run_in_copy(tmp_path, r'''
 from pathlib import Path

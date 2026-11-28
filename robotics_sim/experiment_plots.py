@@ -265,16 +265,11 @@ def _arm(axes, data, snapshot):
     target = metadata.get("arm_target")
     if target is None and "target_x_m" in data:
         target = (data["target_x_m"][-1], data["target_y_m"][-1])
-    branches = metadata.get("arm_branches", ())
     points = metadata.get("arm_points", ())
     if len(points):
         chain = np.asarray(points)
         axes[0].plot(chain[:, 0], chain[:, 1], "o--", color=SLATE, linewidth=1.2,
                      markersize=4, label="Arm configuration")
-    for index, branch in enumerate(branches):
-        chain = np.asarray(branch)
-        axes[0].plot(chain[:, 0], chain[:, 1], "o-", color=TEAL if index == 0 else PURPLE,
-                     linewidth=2, markersize=5, label=f"Branch {index + 1}")
     for index, prediction in enumerate(metadata.get("arm_predictions", ())):
         axes[0].scatter(*prediction[:2], color=PURPLE, marker="x", s=65,
                         label="Model prediction" if index == 0 else None)
@@ -292,40 +287,22 @@ def _arm(axes, data, snapshot):
                                ("q2_dot_rad_s", "Joint 2", ORANGE)],
                 title="Joint angular speeds", ylabel="Angular speed [rad/s]")
         return
-    angles, residuals = [], []
-    for branch in branches:
-        chain = np.asarray(branch)
-        first, second = chain[1, :2] - chain[0, :2], chain[2, :2] - chain[1, :2]
-        q1 = math.atan2(first[1], first[0])
-        q2 = (math.atan2(second[1], second[0]) - q1 + np.pi) % (2 * np.pi) - np.pi
-        angles.append((q1, q2))
-        residuals.append(np.linalg.norm(chain[-1, :2] - np.asarray(target)[:2]))
-    if angles:
-        x = np.arange(len(angles))
-        angles = np.asarray(angles)
-        axes[1].bar(x - .17, angles[:, 0], .34, label="q1", color=TEAL)
-        axes[1].bar(x + .17, angles[:, 1], .34, label="q2", color=ORANGE)
-        axes[1].set_xticks(x, [f"Branch {i + 1}" for i in x])
-        axes[2].bar(x, residuals, color=PURPLE, width=.5, label="Endpoint residual")
-        axes[2].set_xticks(x, [f"Branch {i + 1}" for i in x])
+    axes[1].bar(["q1", "q2"], [data["q1_rad"][-1], data["q2_rad"][-1]], color=[TEAL, ORANGE])
+    value = data.get("model_error_m", np.array([np.nan]))[-1]
+    if np.isfinite(value):
+        axes[2].bar(["Recorded residual"], [value], color=PURPLE)
     else:
-        axes[1].bar(["q1", "q2"], [data["q1_rad"][-1], data["q2_rad"][-1]], color=[TEAL, ORANGE])
-        key = "model_error_m" if snapshot["task"] == "arm_forward" else "residual_m"
-        value = data.get(key, np.array([np.nan]))[-1]
-        if np.isfinite(value):
-            axes[2].bar(["Recorded residual"], [value], color=PURPLE)
-        else:
-            axes[2].text(.5, .5, "No finite residual was recorded.", ha="center", va="center",
-                         color=SLATE, transform=axes[2].transAxes)
+        axes[2].text(.5, .5, "No finite residual was recorded.", ha="center", va="center",
+                     color=SLATE, transform=axes[2].transAxes)
     axes[1].set(title="Joint configurations", ylabel="Angle [rad]")
     axes[2].set(title="Geometric verification", ylabel="Error [m]")
     axes[3].axis("off")
     outcome = snapshot.get("outcome") or "Recorded"
-    detail = f"Outcome: {outcome}\n\nBranches returned: {len(branches)}"
+    detail = f"Outcome: {outcome}"
     if target is not None:
         detail += f"\nTarget: ({target[0]:.3f}, {target[1]:.3f}) m"
-    if outcome in ("UNREACHABLE", "DEGENERATE", "CHECK"):
-        detail += "\n\nInspect reachability, branch count\nand the reported model error."
+    if outcome == "CHECK":
+        detail += "\n\nInspect the endpoint prediction\nand the reported model error."
     axes[3].text(.05, .9, detail, transform=axes[3].transAxes, va="top", color=SLATE,
                  fontsize=11, linespacing=1.6)
 

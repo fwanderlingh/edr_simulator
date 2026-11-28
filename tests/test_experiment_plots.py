@@ -21,7 +21,7 @@ def snapshot_of(session, tmp_path):
     metadata = {}
     if session.lesson == "5":
         lab = session.laboratory
-        metadata.update(arm_points=lab.points.tolist(), arm_branches=[b.tolist() for b in lab.branches],
+        metadata.update(arm_points=lab.points.tolist(),
                         arm_predictions=list(lab.predictions), arm_target=lab.target)
     if session.sensors is not None:
         metadata.update(lidar_angles=session.sensors.lidar.angles.copy(),
@@ -38,7 +38,7 @@ def snapshot_of(session, tmp_path):
     ("1", "square"), ("2", "planar"), ("3", "drive_line"), ("3", "drive_waypoints"),
     ("4", "sensor_encoders"), ("4", "sensor_imu"), ("4", "sensor_lidar"),
     ("4", "sensor_estimation_curve"), ("4", "sensor_front_stop"), ("4", "sensor_avoidance"),
-    ("5", "arm_forward"), ("5", "arm_inverse"), ("5", "arm_control"),
+    ("5", "arm_forward"), ("5", "arm_control"),
 ])
 def test_all_practical_activity_plots_render(lesson, task, tmp_path):
     session = ActivitySession(lesson, task, duration=.4, dt=.02, exercise_model="reference")
@@ -120,8 +120,8 @@ def test_estimates_use_sensor_times_without_repeated_state_samples(tmp_path):
         np.testing.assert_allclose(error_line.get_xdata(), [.1, .2, .3, .35])
 
 
-def test_static_inverse_plots_both_configurations_not_a_stationary_base(tmp_path):
-    session = ActivitySession("5", "arm_inverse")
+def test_static_forward_plots_joint_angles_and_endpoint_error(tmp_path):
+    session = ActivitySession("5", "arm_forward")
     try:
         session.step(single=True)
         snapshot = snapshot_of(session, tmp_path)
@@ -129,6 +129,6 @@ def test_static_inverse_plots_both_configurations_not_a_stationary_base(tmp_path
         session.close()
     figure = create_experiment_figure(snapshot)
     labels = {line.get_label() for line in figure.axes[0].lines}
-    assert {"Branch 1", "Branch 2"} <= labels
-    assert len(figure.axes[1].patches) == 4
-    assert len(figure.axes[2].patches) == 2
+    assert "Arm configuration" in labels
+    assert len(figure.axes[1].patches) == 2
+    assert len(figure.axes[2].patches) == 1
