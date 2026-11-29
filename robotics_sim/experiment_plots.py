@@ -307,6 +307,31 @@ def _arm(axes, data, snapshot):
                  fontsize=11, linespacing=1.6)
 
 
+def _mobile_arm(axes, data):
+    _trajectory(axes[0], data, label="Base")
+    _trajectory(axes[0], data, x="tip_x_m", y="tip_y_m", label="Endpoint", color=PURPLE)
+    _goals(axes[0], ((data["target_x_m"][-1], data["target_y_m"][-1]),))
+    _xy_labels(axes[0], "Base and endpoint in the world")
+    _series(axes[1], data, [("residual_m", "World endpoint error", PURPLE)],
+            title="Endpoint error across both phases", ylabel="Error [m]")
+    _series(axes[2], data, [("reach_m", "Target distance from mount", TEAL)],
+            title="Arm reach", ylabel="Distance [m]")
+    _series(axes[3], data, [("q1_rad", "q1", TEAL), ("q2_rad", "q2", ORANGE)],
+            title="Joint angles", ylabel="Angle [rad]")
+
+
+def _escape_mission(axes,data):
+    _trajectory(axes[0],data,label='Base')
+    _trajectory(axes[0],data,x='tip_x_m',y='tip_y_m',label='Endpoint',color=PURPLE)
+    _xy_labels(axes[0],'Mission trajectory')
+    _series(axes[1],data,[('left_rad_s','Left',TEAL),('right_rad_s','Right',ORANGE)],
+            title='Wheel speeds',ylabel='Angular speed [rad/s]')
+    _series(axes[2],data,[('path_m','Base path',TEAL)],title='Cumulative path',ylabel='Distance [m]')
+    _series(axes[3],data,[('crate_moved','Crate moved',TEAL),('door_open','Door open',ORANGE),
+                          ('collisions','Collision episodes',PURPLE)],
+            title='Verified events and collisions',ylabel='State / count',step=True)
+
+
 def create_experiment_figure(snapshot):
     """Return a labeled 2×2 figure for one frozen experiment dictionary.
 
@@ -322,7 +347,11 @@ def create_experiment_figure(snapshot):
     figure = Figure(figsize=(11.2, 7.4), dpi=100, layout="constrained", facecolor="#f5f8fa")
     axes = figure.subplots(2, 2).ravel()
     task = snapshot["task"]
-    if task.startswith("arm_"):
+    if task == 'escape_room_mission':
+        _escape_mission(axes,data)
+    elif task == "mobile_arm":
+        _mobile_arm(axes, data)
+    elif task.startswith("arm_"):
         _arm(axes, data, snapshot)
     elif task.startswith("sensor_estimation_"):
         _estimation(axes, data)

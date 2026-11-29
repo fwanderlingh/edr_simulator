@@ -41,6 +41,12 @@ class ExerciseChecks:
         task = session.task
         ran = session.sim.steps > 0
         completed = session.state == "Completed"
+        if task == 'escape_room_mission':
+            room=session.laboratory.room
+            return (('Blocking crate moved',room.crate_moved),
+                    ('Switch activated and door open',room.door_open),
+                    ('Robot stopped outside: DONE',room.outcome=='DONE'),
+                    ('No base collisions',ran and room.collisions==0))
         if task in module2.TASKS:
             return (module2_output.checks if module2_output is not None else
                     tuple((label, False) for label in module2.CHECK_LABELS[task]))
@@ -85,6 +91,11 @@ class ExerciseChecks:
                  all(close(model.inverse(*v), reference.inverse(*v))
                      for v in ((0.24, 0.4), (0, -0.5), (-0.2, 0))))),
             )
+        if session.lesson == "6":
+            lab = session.laboratory
+            return (("Frame transforms match the independent plant", lab.evaluated and lab.model_error <= 1e-6),
+                    ("Base positioned and arm reached DONE", lab.outcome == "DONE"),
+                    (f"World endpoint residual <= {lab.eps_pos:g} m", lab.evaluated and lab.residual <= lab.eps_pos))
         if session.lesson == "5":
             lab = session.laboratory
             if task == "arm_forward":

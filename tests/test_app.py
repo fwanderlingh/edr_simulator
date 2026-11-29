@@ -13,6 +13,21 @@ pytestmark = pytest.mark.skipif(os.environ.get("ROBOTICS_SIM_GUI_TEST") != "1",
                                 reason="Set ROBOTICS_SIM_GUI_TEST=1 with a desktop or Xvfb.")
 
 
+def desktop_process(test):
+    """Isolate Tk and module reloads from other tests' imported class objects."""
+    @functools.wraps(test)
+    def isolated(tmp_path):
+        if os.environ.get("ROBOTICS_SIM_GUI_WORKER") == "1":
+            return test(tmp_path)
+        environment = dict(os.environ, ROBOTICS_SIM_GUI_WORKER="1", PYTEST_ADDOPTS="")
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", f"{Path(__file__).resolve()}::{test.__name__}",
+             "-q", "-p", "no:cacheprovider", "--basetemp", str(tmp_path / "desktop")],
+            env=environment, capture_output=True, text=True, timeout=45)
+        assert result.returncode == 0, result.stdout + result.stderr
+    return isolated
+
+
 def test_arm_ui_reads_exercise_defaults_and_preserves_explicit_targets(tmp_path, monkeypatch):
     import tkinter as tk
     import robotics_sim.app as application
@@ -104,15 +119,42 @@ def test_lesson4_stages_use_the_same_ui_with_explicit_model_labels(tmp_path, mon
         app.close()
 
 
+@desktop_process
+def test_mobile_arm_ui_selects_geometry_and_renders_both_phases(tmp_path):
+    import tkinter as tk
+    from robotics_sim.app import SimulatorApp
+
+    root = tk.Tk()
+    root.withdraw()
+    app = SimulatorApp(root, lesson="6", duration=30, settings_path=tmp_path / "mobile.json")
+    try:
+        assert app.model_controls.grid_info()
+        assert app.model_heading.cget("text") == "INTEGRATED MODEL"
+        assert "coordination.py" in app.edit_file.cget("text")
+        app._render()
+        app.single_step()
+        assert app.session.laboratory.base_goal is not None
+        app._render()
+        app.reload_exercise()
+        assert app.session.lesson == "6" and app.session.sim.time == 0
+        app.exercise_model.set("student")
+        app.load_task()
+        app.single_step()
+        assert not app.session.laboratory.evaluated
+        assert app.session.robot.wheel_velocities == (0, 0)
+    finally:
+        app.close()
+
+
 def test_escape_room_preview_has_scene_labels_and_its_own_camera(tmp_path):
     import tkinter as tk
     from robotics_sim.app import SimulatorApp
     from robotics_sim.session import LESSONS
-    from robotics_sim.exercises.lesson08.activity import CAMERA
+    from robotics_sim.exercises.lesson07.activity import CAMERA
 
     root = tk.Tk()
     root.withdraw()
-    app = SimulatorApp(root, lesson="8", settings_path=tmp_path / "preview.json")
+    app = SimulatorApp(root, lesson="7", settings_path=tmp_path / "preview.json")
     try:
         assert app.session.task == "escape_room_preview" and app.session.sim.time == 0
         assert app.camera.distance == CAMERA["distance"]
@@ -125,6 +167,9 @@ def test_escape_room_preview_has_scene_labels_and_its_own_camera(tmp_path):
         labels = [app.canvas.itemcget(i, "text") for i in app.canvas.find_all()
                   if app.canvas.type(i) == "text"]
         assert "EXIT" in labels and "Switch" in labels and "Medical kit" in labels
+        joints = [item for item in app.canvas.find_withtag("overlay")
+                  if app.canvas.type(item) == "oval" and app.canvas.itemcget(item, "fill") == "#f4f8fb"]
+        assert len(joints) == 3  # The same planar arm drawing used by the mission.
         app.camera.distance = 3
         app.reset_camera()
         assert app.camera.distance == CAMERA["distance"]
@@ -137,21 +182,6 @@ def test_escape_room_preview_has_scene_labels_and_its_own_camera(tmp_path):
         assert app.implementation_heading.cget("text") == "YOUR IMPLEMENTATION"
     finally:
         app.close()
-
-
-def desktop_process(test):
-    """Run each desktop scenario in its own process, like a real app launch."""
-    @functools.wraps(test)
-    def isolated(tmp_path):
-        if os.environ.get("ROBOTICS_SIM_GUI_WORKER") == "1":
-            return test(tmp_path)
-        environment = dict(os.environ, ROBOTICS_SIM_GUI_WORKER="1", PYTEST_ADDOPTS="")
-        result = subprocess.run(
-            [sys.executable, "-m", "pytest", f"{Path(__file__).resolve()}::{test.__name__}",
-             "-q", "-p", "no:cacheprovider", "--basetemp", str(tmp_path / "desktop")],
-            env=environment, capture_output=True, text=True, timeout=45)
-        assert result.returncode == 0, result.stdout + result.stderr
-    return isolated
 
 
 @desktop_process

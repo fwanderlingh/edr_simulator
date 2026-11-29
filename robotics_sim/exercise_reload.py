@@ -26,11 +26,15 @@ LESSON_MODULES = {
           "exercises.lesson04.gui", "exercises.lesson04.activity"),
     "5": ("exercises.lesson05._runtime", "exercises.lesson05.kinematics",
           "exercises.lesson05.control", "sim.references.planar_arm", "exercises.lesson05.gui"),
-    "8": ("exercises.lesson08.activity",),
+    "6": ("exercises.lesson06.coordination", "sim.references.mobile_geometry", "exercises.lesson06.gui"),
+    "7": ("exercises.lesson07.activity", "exercises.lesson07.api", "exercises.lesson07._runtime", "exercises.lesson07.mission",
+          "sim.escape_room", "exercises.lesson07.gui"),
 }
 
 # Lesson 4's nominal controller is the saved Lesson 3 exercise, not a duplicate.
 LESSON_MODULES["4"] = LESSON_MODULES["3"] + LESSON_MODULES["4"]
+LESSON_MODULES["6"] = LESSON_MODULES["3"] + LESSON_MODULES["5"] + LESSON_MODULES["6"]
+LESSON_MODULES["7"] = tuple(dict.fromkeys(LESSON_MODULES["4"] + LESSON_MODULES["6"] + LESSON_MODULES["7"]))
 
 
 def reload_lesson(lesson):

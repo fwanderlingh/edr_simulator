@@ -1,12 +1,13 @@
 # Robotics teaching simulator
 
-A Python laboratory for the course "Elementi di Robotica - Mod. 1" (Università di Genova), covering **lessons 1–5** in the desktop app:
+A Python laboratory for the course "Elementi di Robotica - Mod. 1" (Università di Genova), covering **lessons 1–6** in the desktop app:
 simulation basics, coordinate frames, mobile-base kinematics and control, sensors,
 local obstacle avoidance, and a planar 2R arm. The lesson exercise guides below
 help you turn each model into an implementation that runs in the same
-application. Base–arm coordination, grasping and the integrated mission follow
-in the escape room course sequence. **Lesson 8** already provides a static
-escape-room scene preview for presenting the final setting to the class.
+application. **Lesson 6 is the final taught lesson**, combining base and arm
+geometry in a sequential mobile-manipulator lab. **Lesson 7** provides a static
+escape-room scene preview for the take-home project. Interactions in that
+assignment are geometric; grasping is not required.
 
 ![Screenshot of the simulator](img/sim_screenshot.png)
 
@@ -21,7 +22,8 @@ escape-room scene preview for presenting the final setting to the class.
   - [Lesson 3: Mobile base kinematics](#lesson-3-mobile-base-kinematics)
   - [Lesson 4: sensors and obstacle control](#lesson-4-sensors-and-obstacle-control)
   - [Lesson 5: Planar arm](#lesson-5-planar-arm)
-  - [Lesson 8: Escape the Lab scene preview](#lesson-8-escape-the-lab-scene-preview)
+  - [Lesson 6: Mobile manipulator](#lesson-6-mobile-manipulator)
+  - [Lesson 7: Escape the Lab scene preview](#lesson-7-escape-the-lab-scene-preview)
 - [Guided implementation workflow](#guided-implementation-workflow)
 ---
 ### Dev
@@ -92,7 +94,8 @@ the complete output, including the first libmamba error above the final message.
 
 Lesson 1 provides ready-to-run motion previews, including the square; no code
 changes are needed. Select **Preview: square motion** and press **Start**.
-Lessons 2–5 contain exercises with `TODO` markers; the simulator reads your
+Lessons 2–7 contain GUI exercises with `TODO` markers, including the Lesson 7
+mission policy. The simulator reads your
 saved changes when you click **Reload exercise**. Until you complete an
 exercise, the app shows
 "not implemented yet" with a yellow background instead of results.
@@ -112,6 +115,8 @@ exercise, the app shows
 | 4 | `robotics_sim/exercises/lesson04/avoidance.py` | `StudentSectors.summarize`, `StudentObstacleSupervisor.command` |
 | 5 | `robotics_sim/exercises/lesson05/kinematics.py` | `StudentPlanarArm.forward`, `jacobian` |
 | 5 | `robotics_sim/exercises/lesson05/control.py` | `StudentArmController.joint_velocities` |
+| 6 | `robotics_sim/exercises/lesson06/coordination.py` | `StudentMobileGeometry.world_tip`, `target_in_arm`, `choose_base_goal` |
+| 7 | `robotics_sim/exercises/lesson07/mission.py` | `StudentEscapeController.command`, reusing completed Student methods from Lessons 3–6 |
 
 Finished solutions are provided by the instructor.
 ## Using the desktop app
@@ -302,15 +307,69 @@ desktop app. Complete the arm model and controller methods, select the student
 model and inspect endpoint predictions, residuals and joint
 limits in the shared scene. **Export CSV** records the numerical evidence.
 
-### Lesson 8: Escape the Lab scene preview
+### Lesson 6: Mobile manipulator
 
-Select **Lesson 8 - Escape the Lab (scene preview)** to inspect the final
-laboratory setting. It appears immediately, with a stationary robot, folded
-arm display, equipment, barriers, a crate blocking a switch and a medical kit.
+[Lesson 6 exercise details](robotics_sim/exercises/lesson06/README.md) describe
+the final taught lab. Select **Position the base and reach a target**, use a
+30 s duration and complete the three frame/positioning methods. The supplied
+Lesson 3 and 5 controllers execute `POSITION_BASE`, then `MOVE_ARM`, then
+`DONE`. In student mode the selector uses your saved Lesson 3 pose controller,
+Lesson 5 arm model/controller and Lesson 6 geometry, without reference fallback.
+Complete those earlier blocks first. Export CSV
+to compare the predicted base goal, arm reach and final world endpoint error.
+
+### Lesson 7: Escape the Lab scene preview
+
+Select **Lesson 7 - Escape the Lab (scene preview)** to inspect the final
+laboratory setting. It appears immediately, with a stationary robot and the
+same planar 2R arm used in the mission, equipment, barriers, a crate blocking
+a switch and a medical kit.
 Solid walls enclose the room; only the green exit portal is open. Orbit, pan
 and zoom, or use **View > Reset camera** for an overview. This preview contains
 no controller, interactive props or mission solution. **Start** only advances
-time. See the [scene guide](robotics_sim/exercises/lesson08/README.md) for details.
+time. See the [scene guide](robotics_sim/exercises/lesson07/README.md) for details.
+
+Choose **Lesson 7 - Escape the Lab > Run the escape-room mission**, set 120 s,
+then use **Start**, **Step**, **Reload exercise** and **Export CSV** as in the
+earlier lessons. Complete `StudentEscapeController.command` in `lesson07/mission.py`.
+The normal activity executes the saved Student files; there is no example or
+instructor mode. Reload also refreshes the prerequisite Lesson 3–6 methods.
+Export CSV additionally writes an adjacent folder with trajectory, event and
+result JSON files. The scene-preview task remains available separately.
+
+The supplied environment provides the initially closed door, verified geometric
+events and metric logging. Terminal runs remain available with the simulator's
+Python environment:
+
+```powershell
+# Windows, after the launcher has set up the runtime
+.conda/python.exe -m robotics_sim.exercises.lesson07.run --output output/escape
+```
+
+```bash
+# Ubuntu
+.conda/bin/python -m robotics_sim.exercises.lesson07.run --output output/escape
+```
+
+Add `--gui` to watch the mission in PyBullet. The policy returns `MissionCommand`
+with `NAVIGATE` and a base goal, `REACH` and target `crate`/`switch`, or `STOP`.
+The selected Student implementations from Lessons 3–6 actually execute those
+requests; incomplete methods stop with an error instead of falling back to a
+reference. Runtime verification remains independent of student predictions.
+
+Parameters are read from the saved exercises on each new run. For example,
+Lesson 4's `BYPASS_DISTANCE` becomes `self.bypass_distance` in the active
+supervisor, changing the stored intermediate goal during `DETOUR`. Tuning it
+can improve time, path length or collision avoidance; it has no effect if no
+detour occurs, and an unsuitable value can make performance worse. Save and
+reload GUI exercises, or restart the terminal mission. `result.json` records
+actual component classes, settings and call counts alongside the metrics.
+
+Submit one ZIP with
+source, reproduction instructions, configuration, CSV logs and a short PDF
+report (about 2–4 pages). The course rubric assigns 50 points to mission
+completion, 25 to completion time, 15 to collision avoidance and 10 to path
+efficiency. The Italian EDR.07 handout specifies the common task and measures.
 
 ![Escape the Lab scene preview](img/escape_room_preview.png)
 
@@ -410,14 +469,13 @@ code do not call PyBullet.
 
 ## Next increments
 
-The app now provides the practical activities for Lessons 1–5. The next
-increments integrate these building blocks into mobile manipulation:
+The app provides the practical activities for Lessons 1–6. The course ends
+with the mobile-manipulator lesson and a separate autonomous project:
 
 | Lesson | Learning goal and next laboratory activity |
 | --- | --- |
-| 6 | Combine base and arm transforms and position the base so an object is reachable. |
-| 7 | Implement approach, grasp, and grasp verification. |
-| 8 | Integrate navigation, perception, and manipulation in an escape room state machine. |
+| 6 | Final taught lab: combine base and arm transforms, choose a reachable base pose and reach the target. |
+| 7 (project) | Complete the mission state machine using actual Student controllers in the supplied event/metrics environment; submit code and a performance report in a ZIP. |
 
 Each new block should expose a small Python interface so a student implementation
 can replace the reference without editing the simulation loop. The first such

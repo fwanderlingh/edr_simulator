@@ -27,11 +27,16 @@ from .selectable_text import SelectableText
 from .ui_theme import configure_theme, ACCENT, PAGE, SURFACE, VIEWPORT
 
 
+# Visual proportions: 1.0 = default, 1.5 = thicker, 0.7 = thinner.
+# Applies to links, joints and shadows. Restart the app after editing.
+ARM_THICKNESS_SCALE = 1.2
+
+
 class SimulatorApp:
     _notice = ""
     _reload_failed = False
     _last_action = ""
-    def __init__(self, root, *, lesson=None, duration=None, dt=1 / 240, csv_path=None, settings_path=DEFAULT_PATH):
+    def __init__(self, root, *, lesson=None, task=None, duration=None, dt=1 / 240, csv_path=None, settings_path=DEFAULT_PATH):
         self.root = root
         self.settings_path = settings_path
         self._loading_preferences = True
@@ -108,7 +113,7 @@ class SimulatorApp:
         # front stop), changing the saved LiDAR model before it is evaluated.
         self.lesson_id = lesson
         self.tasks.configure(values=list(TASKS[lesson].values()))
-        task = saved.get("task") if saved.get("lesson") == lesson else None
+        task = task or (saved.get("task") if saved.get("lesson") == lesson else None)
         task = task if task in TASKS[lesson] else next(iter(TASKS[lesson]))
         self.task.set(TASKS[lesson][task])
         self.load_task()
@@ -585,9 +590,10 @@ class SimulatorApp:
         self._experiment_generation += 1
         self.model_selector.configure(state="readonly", textvariable=(self.kinematics
                                       if self.lesson_id == "3" else self.exercise_model))
-        if self.lesson_id in ("3", "5") or task in SENSOR_EXERCISES:
+        if self.lesson_id in ("3", "5", "6") or task in SENSOR_EXERCISES:
             self.model_controls.grid()
             self.model_heading.configure(text=("CONTROLLER MODEL" if self.session.controller is not None else
+                "INTEGRATED MODEL" if self.lesson_id == "6" else
                 "ARM MODEL" if self.lesson_id == "5" else
                 "STOP CONTROLLER MODEL" if task == "sensor_front_stop" else
                 "SECTOR MODEL" if task == "sensor_avoidance" and self.session.laboratory.stage == "sectors" else
@@ -655,6 +661,8 @@ class SimulatorApp:
         elif self.lesson_id == "5":
             if task == "arm_control":
                 files += "\nGeometry and initial joints: robotics_sim/exercises/lesson05/kinematics.py"
+        elif task == "escape_room_mission":
+            files += "\nUses your saved Student controllers in lesson03, lesson04, lesson05 and lesson06."
         elif self.lesson_id != "1" and task not in ("drive_proportional", "sensor_front_stop", "sensor_lidar"):
             scene_path = f"robotics_sim/exercises/lesson{int(self.lesson_id):02d}/" + (
                 "gui.py" if self.session.laboratory is not None else "activity.py")
@@ -1106,10 +1114,41 @@ class SimulatorApp:
             self.canvas.create_line(*a, *b, fill=color, width=width, dash=dash, arrow="last" if arrow else "none",
                                     arrowshape=(9, 11, 4), capstyle="round", tags="overlay")
 
+    def _draw_arm(self, chain, color):
+        # Dimensions are in metres, like the base and the arm's ground shadow.
+        for start, end in zip(chain, chain[1:]):
+            midpoint = (np.asarray(start) + end) / 2
+            scale = self.camera.projected_length(midpoint, 1.0)
+            if scale is not None:
+                scale *= ARM_THICKNESS_SCALE
+                self._line(start, end, "#263f4b", width=0.05 * scale)
+                self._line(start, end, color, width=0.04 * scale)
+        for joint in chain:
+            point = self.camera.project(joint)
+            if point is not None:
+                scale = self.camera.projected_length(joint, 1.0) * ARM_THICKNESS_SCALE
+                radius, border = 0.032 * scale, 0.008 * scale
+                x, y = point
+                self.canvas.create_oval(x-radius, y-radius, x+radius, y+radius,
+                                        fill="#f4f8fb", outline=color, width=border, tags="overlay")
+
     def _frame(self, transform, name, scale=0.5, offset=(8, -10)):
         for axis, color in enumerate(("#c92d35", "#14823e", "#245dcc")):
             self._line(transform[:3, 3], transform[:3, 3] + scale * transform[:3, axis], color, arrow=True)
         self._label(transform[:3, 3], name, offset=offset)
+
+    def _draw_lidar(self,lidar):
+        for endpoint, hit in zip(lidar.endpoints, lidar.hits):
+            self._line(lidar.origin, endpoint, "#32947d" if hit else "#aab8c5",
+                       width=1.5 if hit else 1, dash=None if hit else (3, 5))
+            if hit:
+                screen = self.camera.project(endpoint)
+                if screen is not None:
+                    x, y = screen
+                    self.canvas.create_oval(x-2.5, y-2.5, x+2.5, y+2.5,
+                                            fill="#16816c", outline=SURFACE, tags="overlay")
+        if self.show_frames.get():
+            self._label(lidar.origin, "Rangefinder" if len(lidar.angles)==1 else "Lidar", offset=(12,-55))
 
     def _draw_goal(self, position, label, color, *, heading=None, radius=0.1):
         circle = [(position[0] + radius * math.cos(a), position[1] + radius * math.sin(a), position[2])
@@ -1125,8 +1164,10 @@ class SimulatorApp:
         width, height = max(2, self.canvas.winfo_width()), max(2, self.canvas.winfo_height())
         laboratory = self.session.laboratory
         chains = ()
-        if self.session.lesson == "5":
+        if self.session.lesson in ("5", "6") or self.session.task == "escape_room_mission":
             chains = (laboratory.points,)
+        elif self.session.task == "escape_room_preview":
+            chains = (self.session.world.preview_arm_points(),)
         ground_paths = ()
         if self.session.task == "square":
             ground_paths = (([(0, 0), (2, 0), (2, 2), (0, 2), (0, 0)], "#b5660b"),)
@@ -1137,13 +1178,23 @@ class SimulatorApp:
                       for angle in np.linspace(0, 2 * math.pi, 97)]
             ground_paths = ((circle, "#94aebc", 0.015),)
         self.renderer.draw(self.session.world, self.camera, width, height, ground_paths=ground_paths,
-                           shadow_paths=tuple((chain, 0.02) for chain in chains))
+                           shadow_paths=tuple((chain, 0.02 * ARM_THICKNESS_SCALE) for chain in chains))
         self.canvas.delete("overlay")
         self._label_bounds = []
         if self.session.task == "escape_room_preview":
+            self._draw_arm(chains[0], "#087f83")
             for point, label in self.session.world.preview_labels:
                 self._label(point, label)
             return
+        if self.session.task == "escape_room_mission":
+            for point, label in laboratory.labels:
+                self._label(point,label)
+            self._draw_lidar(laboratory.room.sensors.lidar)
+            samples=self.session.samples
+            stride=max(1,len(samples)//200)
+            trail=[(s[1],s[2],.02) for s in samples[::stride]]
+            for start,end in zip(trail,trail[1:]):
+                self._line(start,end,"#b5660b",width=2)
         if self.session.controller is not None:
             controller = self.session.controller
             for index, (gx, gy, heading) in enumerate(controller.goals):
@@ -1163,37 +1214,30 @@ class SimulatorApp:
                     simplified = points[::stride] + [points[-1]]
                     for start, end in zip(simplified, simplified[1:]):
                         self._line(start, end, color, width=2)
-        if self.session.lesson == "5":
+        if self.session.lesson in ("5", "6") or self.session.task == "escape_room_mission":
             for index, chain in enumerate(chains):
                 color = "#087f83" if index == 0 else "#8558ae"
-                for start, end in zip(chain, chain[1:]):
-                    self._line(start, end, "#263f4b", width=26)
-                    self._line(start, end, color, width=23)
-                for joint in chain:
-                    point = self.camera.project(joint)
-                    if point is not None:
-                        x, y = point
-                        self.canvas.create_oval(x-5, y-5, x+5, y+5, fill="#f4f8fb", outline=color, width=2, tags="overlay")
+                self._draw_arm(chain, color)
             self._draw_goal(laboratory.target, "Target", "#dd8b24")
             for prediction in laboratory.predictions:
                 self._draw_goal(prediction, "Prediction", "#8558ae", radius=0.04)
             if self.show_frames.get():
-                self._frame(np.eye(4), "Arm base", scale=0.35)
+                if self.session.lesson == "6" or self.session.task == "escape_room_mission":
+                    base = self.session.robot.pose().matrix()
+                    self._frame(base, "Base", scale=0.35)
+                    mount = base.copy()
+                    mount[:3, 3] = laboratory.points[0]
+                    self._frame(mount, "Arm mount", scale=0.25)
+                    self._frame(np.eye(4), "World", scale=0.35)
+                    if laboratory.base_goal is not None:
+                        gx, gy, yaw = laboratory.base_goal
+                        self._draw_goal((gx, gy, 0.02), "Base goal", "#53958a", heading=yaw)
+                else:
+                    self._frame(np.eye(4), "Arm base", scale=0.35)
                 self._label(laboratory.points[-1], "End-effector")
             return
         if self.session.sensors is not None:
-            lidar = self.session.sensors.lidar
-            for endpoint, hit in zip(lidar.endpoints, lidar.hits):
-                self._line(lidar.origin, endpoint, "#32947d" if hit else "#aab8c5",
-                           width=1.5 if hit else 1, dash=None if hit else (3, 5))
-                if hit:
-                    screen = self.camera.project(endpoint)
-                    if screen is not None:
-                        x, y = screen
-                        self.canvas.create_oval(x-2.5, y-2.5, x+2.5, y+2.5,
-                                                fill="#16816c", outline=SURFACE, tags="overlay")
-            if self.show_frames.get():
-                self._label(lidar.origin, "Rangefinder" if len(lidar.angles) == 1 else "Lidar", offset=(12, -55))
+            self._draw_lidar(self.session.sensors.lidar)
         if self.session.lesson == "3":
             # Bound trail rendering cost even for long activities.
             samples = self.session.samples

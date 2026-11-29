@@ -5,7 +5,7 @@ import pybullet as bullet
 import pytest
 
 from robotics_sim import Pose, Robot
-from robotics_sim.exercises.lesson08 import activity
+from robotics_sim.exercises.lesson07 import activity
 from robotics_sim.exercise_checks import ExerciseChecks
 from robotics_sim.session import ActivitySession, TASKS
 from robotics_sim.sim.camera import Camera
@@ -13,10 +13,10 @@ from robotics_sim.sim.scene_renderer import BoxScene
 
 
 def test_preview_opens_without_exercise_implementations_and_stays_stationary():
-    session = ActivitySession("8", exercise_model="student", kinematics="student",
+    session = ActivitySession("7", exercise_model="student", kinematics="student",
                               sensor_mode="student", duration=1, dt=.02)
     try:
-        assert session.task in TASKS["8"]
+        assert session.task in TASKS["7"]
         assert session.state == "Ready" and session.sim.time == 0
         assert session.controller is session.laboratory is session.sensors is None
         assert not ExerciseChecks(session).evaluate()
@@ -39,7 +39,7 @@ def test_preview_opens_without_exercise_implementations_and_stays_stationary():
 
 
 def test_dense_perimeter_scan_finds_only_the_exit_opening():
-    session = ActivitySession("8")
+    session = ActivitySession("7")
     try:
         origins, ends, expected_open = [], [], []
         w, h = activity.HALF_WIDTH, activity.HALF_DEPTH
@@ -60,6 +60,27 @@ def test_dense_perimeter_scan_finds_only_the_exit_opening():
         session.close()
 
 
+def test_preview_uses_the_actual_mission_arm_geometry():
+    preview = ActivitySession('7')
+    mission = ActivitySession('7', 'escape_room_mission')
+    try:
+        room = mission.laboratory.room
+        assert 'display_arm' not in preview.world.preview_groups
+        for yaw in (0., .8, -1.2):
+            for session in (preview, mission):
+                bullet.resetBasePositionAndOrientation(session.robot.body_id,
+                    (-3.2, -2.25, .17), bullet.getQuaternionFromEuler((0, 0, yaw)),
+                    physicsClientId=session.world.physics.client)
+            points = preview.world.preview_arm_points()
+            np.testing.assert_allclose(points, mission.laboratory.points)
+            np.testing.assert_allclose(points[-1, :2], room.tip)
+            np.testing.assert_allclose(np.linalg.norm(np.diff(points, axis=0), axis=1), (.5, .5))
+            np.testing.assert_allclose(points[:, 2], .35)
+    finally:
+        preview.close()
+        mission.close()
+
+
 @pytest.mark.parametrize("x,y,vx,vy,axis,sign,limit", [
     (-4.0, -1.5, -.4, 0, "x", -1, 4.4),
     (4.0, -1.5, .4, 0, "x", 1, 4.4),
@@ -67,7 +88,7 @@ def test_dense_perimeter_scan_finds_only_the_exit_opening():
     (-.5, 3.0, 0, .4, "y", 1, 3.5),
 ])
 def test_perimeter_stops_a_real_physics_body(x, y, vx, vy, axis, sign, limit):
-    session = ActivitySession("8", dt=.01)
+    session = ActivitySession("7", dt=.01)
     try:
         probe = Robot(session.world, Pose(x=x, y=y, z=.17))
         probe.set_velocity(vx=vx, vy=vy)
@@ -81,7 +102,7 @@ def test_perimeter_stops_a_real_physics_body(x, y, vx, vy, axis, sign, limit):
 
 
 def test_exit_has_physical_clearance_below_the_parked_door():
-    session = ActivitySession("8", dt=.01)
+    session = ActivitySession("7", dt=.01)
     try:
         probe = Robot(session.world, Pose(x=sum(activity.EXIT_X) / 2, y=3.0, z=.17))
         probe.set_velocity(vy=.4)
@@ -94,7 +115,7 @@ def test_exit_has_physical_clearance_below_the_parked_door():
 
 
 def test_preview_uses_cached_primitive_geometry_and_overview_camera():
-    session = ActivitySession("8")
+    session = ActivitySession("7")
     try:
         camera = Camera()
         for key, value in session.world.preview_camera.items():

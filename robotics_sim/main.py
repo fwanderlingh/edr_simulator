@@ -17,6 +17,7 @@ def positive_float(value):
 def main():
     parser = argparse.ArgumentParser(description="Robotics Laboratory (metres, seconds, radians).")
     parser.add_argument("--lesson", choices=tuple(LESSONS), help="Override the remembered lesson.")
+    parser.add_argument("--task", help="Activity id within the selected lesson, e.g. escape_room_mission.")
     parser.add_argument("--headless", action="store_true", help="Run one activity without the desktop application.")
     parser.add_argument("--duration", type=positive_float, help="Override the remembered activity length (headless default: 16 s).")
     parser.add_argument("--dt", type=positive_float, default=1 / 240, help="Fixed physics timestep in seconds.")
@@ -24,9 +25,9 @@ def main():
     args = parser.parse_args()
     if not args.headless:
         from .app import run_app
-        run_app(lesson=args.lesson, duration=args.duration, dt=args.dt, csv_path=args.csv)
+        run_app(lesson=args.lesson, task=args.task, duration=args.duration, dt=args.dt, csv_path=args.csv)
         return
-    session = ActivitySession(args.lesson or "1", duration=args.duration or 16, dt=args.dt)
+    session = ActivitySession(args.lesson or "1", args.task, duration=args.duration or 16, dt=args.dt)
     try:
         session.start()
         while session.state == "Running":

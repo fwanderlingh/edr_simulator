@@ -1,0 +1,197 @@
+"""Public mission contract: real student hooks, parameters and independent events."""
+
+from collections import Counter
+import math
+import numpy as np
+import pybullet as bullet
+import pytest
+
+from robotics_sim import Pose
+from robotics_sim.exercises.lesson03 import control
+from robotics_sim.exercises.lesson04 import avoidance
+from robotics_sim.exercises.lesson07.mission import MissionCommand
+from robotics_sim.robots.differential_drive import ReferenceDifferentialDrive
+from robotics_sim.sim.escape_room import Components, EscapeRoom, CRATE, SWITCH, DEPOSIT, HOLD_TIME
+from robotics_sim.sim.references.avoidance import ReferenceSectors, ReferenceObstacleSupervisor
+from robotics_sim.sim.references.control import ReferencePoseController
+from robotics_sim.sim.references.mobile_geometry import ReferenceMobileGeometry
+from robotics_sim.sim.references.planar_arm import ReferencePlanarArm
+
+
+def test_student_mission_inherits_initialization_and_uses_module_settings(monkeypatch):
+    from robotics_sim.exercises.lesson07 import mission
+    from robotics_sim.exercises.lesson07._runtime import EscapeController
+    assert mission.StudentEscapeController.__init__ is EscapeController.__init__
+    monkeypatch.setattr(mission,'INITIAL_PHASE','PLAN')
+    monkeypatch.setattr(mission,'REACH',.9)
+    monkeypatch.setattr(mission,'WAYPOINTS',((1.,2.,.3),))
+    monkeypatch.setattr(mission,'EXIT_WAYPOINTS',((3.1,4.,math.pi/2),))
+    components=object()
+    first=mission.StudentEscapeController(components)
+    second=mission.StudentEscapeController(components)
+    assert first.components is components and first.phase=='PLAN'
+    assert first.reach==.9 and first.waypoints==mission.WAYPOINTS
+    assert first.exit_waypoints==mission.EXIT_WAYPOINTS
+    assert first.index==0 and first.goal is None
+    first.index=1
+    first.phase='NAVIGATE'
+    assert second.index==0 and second.phase=='PLAN'
+
+
+@pytest.fixture
+def unfinished_policy(monkeypatch):
+    from robotics_sim.exercises.lesson07 import mission
+
+    def command(self, observation):
+        raise NotImplementedError('Complete StudentEscapeController.command')
+
+    monkeypatch.setattr(mission.StudentEscapeController, 'command', command)
+
+
+class HoldPolicy:
+    def __init__(self, components):
+        self.phase = 'HOLD'
+
+    def command(self, obs):
+        return MissionCommand()
+
+
+def test_unfinished_student_policy_raises_and_stops_without_fallback(unfinished_policy):
+    with EscapeRoom() as room:
+        with pytest.raises(NotImplementedError, match='StudentEscapeController.command'):
+            room.step()
+        assert room.outcome == 'ERROR'
+        assert room.robot.wheel_velocities == (0,0)
+        assert type(room.components.pose) is control.StudentPoseController
+        assert type(room.components.supervisor) is avoidance.StudentObstacleSupervisor
+
+
+def test_parameter_changes_reach_actual_supervisor_and_change_its_goal(monkeypatch):
+    monkeypatch.setattr(avoidance.StudentSectors, 'summarize', ReferenceSectors.summarize)
+    monkeypatch.setattr(avoidance.StudentObstacleSupervisor, 'command', ReferenceObstacleSupervisor.command)
+    monkeypatch.setattr(control.StudentPoseController, 'wheel_command', ReferencePoseController.wheel_command)
+    goals = []
+    for distance in (.6,1.5):
+        monkeypatch.setattr(avoidance, 'BYPASS_DISTANCE', distance)
+        component = Components(factories=dict(wheels=ReferenceDifferentialDrive))
+        with EscapeRoom(components=component, policy_factory=HoldPolicy) as room:
+            lidar = room.sensors.lidar
+            lidar.ranges = np.full(len(lidar.angles),.4)
+            lidar.hits = np.ones(len(lidar.angles),dtype=bool)
+            for _ in range(2):
+                component.navigate(Pose(), (3,0,0), lidar)
+            assert component.supervisor.bypass_distance == distance
+            goals.append(component.supervisor.detour_goal)
+            assert component.calls['supervisor.command'] == component.calls['summarize'] == 2
+    assert not np.allclose(goals[0],goals[1])
+    assert math.hypot(*goals[0][:2]) == pytest.approx(.6)
+    assert math.hypot(*goals[1][:2]) == pytest.approx(1.5)
+
+
+def test_all_navigation_methods_are_the_saved_student_methods(monkeypatch):
+    from robotics_sim.exercises.lesson03.kinematics import StudentDifferentialDrive
+    seen = Counter()
+
+    def spy(cls, method, implementation):
+        def invoke(self,*args,**kwargs):
+            seen[method] += 1
+            return implementation(self,*args,**kwargs)
+        monkeypatch.setattr(cls,method,invoke)
+
+    spy(avoidance.StudentSectors,'summarize',ReferenceSectors.summarize)
+    spy(avoidance.StudentObstacleSupervisor,'command',ReferenceObstacleSupervisor.command)
+    spy(control.StudentPoseController,'wheel_command',ReferencePoseController.wheel_command)
+    spy(StudentDifferentialDrive,'inverse',ReferenceDifferentialDrive.inverse)
+    spy(StudentDifferentialDrive,'forward',ReferenceDifferentialDrive.forward)
+    with EscapeRoom(policy_factory=HoldPolicy) as room:
+        component = room.components
+        component.navigate(room.robot.pose(),(-2.5,-2.0,0),room.sensors.lidar)
+        assert all(seen[key]>0 for key in ('summarize','command','wheel_command','inverse','forward'))
+
+
+def position_tip(room, target):
+    room.q = np.array([0.,math.pi/2])
+    bullet.resetBasePositionAndOrientation(room.robot.body_id,
+        (target[0]-.65,target[1]-.5,.17),(0,0,0,1),physicsClientId=room.client)
+    room.last_pose = room.robot.pose()
+
+
+def test_door_crate_and_switch_follow_measured_interactions(tmp_path):
+    class ReachPolicy(HoldPolicy):
+        target = 'switch'
+        def command(self,obs):
+            return MissionCommand('REACH',target=self.target)
+
+    components=Components(factories=dict(arm=ReferencePlanarArm, geometry=ReferenceMobileGeometry))
+    with EscapeRoom(components=components,policy_factory=ReachPolicy) as room:
+        ray=lambda:room.world.raycast([(3.1,3.3,.2)],[(3.1,3.8,.2)])[0][0]
+        assert ray()==room.door
+        position_tip(room,SWITCH)
+        for _ in range(math.ceil(HOLD_TIME/room.sim.dt)+1):
+            room.step()
+        assert not room.door_open  # Reaching the switch before the crate is insufficient.
+        room.policy.target='crate'
+        position_tip(room,CRATE)
+        for _ in range(math.ceil(HOLD_TIME/room.sim.dt)-1):
+            room.step()
+        assert not room.crate_moved
+        room.step()
+        assert room.crate_moved and not room.door_open
+        centre,_=bullet.getBasePositionAndOrientation(room.blocking_crate[0],physicsClientId=room.client)
+        assert np.allclose(centre[:2],DEPOSIT)
+        assert ray()==room.door
+        room.policy.target='switch'
+        position_tip(room,SWITCH)
+        for _ in range(math.ceil(HOLD_TIME/room.sim.dt)):
+            room.step()
+        assert room.door_open and ray()==-1
+        assert [e['event'] for e in room.events]==['CRATE_MOVED','SWITCH_ACTIVATED']
+        room.export(tmp_path)
+        assert 'implementations' in (tmp_path/'result.json').read_text()
+        assert all(len(row)==len(room.columns) for row in room.rows)
+        assert room.outcome!='DONE'  # Events alone do not confirm an exit.
+
+
+def test_stop_policy_times_out_without_success_or_drift():
+    with EscapeRoom(policy_factory=HoldPolicy,duration=.02,dt=.01) as room:
+        initial=room.robot.pose()
+        while room.outcome=='RUNNING':
+            room.step()
+        assert room.outcome=='TIMEOUT' and room.path==0 and room.robot.pose()==initial
+
+
+def test_desktop_mission_session_uses_one_world_and_one_physics_clock(monkeypatch,tmp_path):
+    from robotics_sim.exercises.lesson07 import mission
+    from robotics_sim.session import ActivitySession
+    monkeypatch.setattr(mission,'StudentEscapeController',HoldPolicy)
+    session=ActivitySession('7','escape_room_mission',duration=.02,dt=.01)
+    try:
+        room=session.laboratory.room
+        assert room.world is session.world and room.sim is session.sim
+        session.step(single=True)
+        assert session.sim.steps==1 and session.sim.time==.01 and session.state=='Paused'
+        session.start()
+        session.step()
+        assert session.state=='Completed' and session.outcome=='TIMEOUT'
+        assert session.sim.steps==2 and len(session.samples)==2
+        assert all(len(row)==len(session.columns) for row in session.samples)
+        session.export_csv(tmp_path/'mission.csv')
+        assert (tmp_path/'mission'/'result.json').exists()
+        from robotics_sim.experiment_data import capture_experiment
+        from robotics_sim.experiment_plots import create_experiment_figure
+        assert len(create_experiment_figure(capture_experiment(session)).axes)==4
+    finally:
+        session.close()
+
+
+def test_desktop_mission_runs_the_student_policy_without_an_example_mode(unfinished_policy):
+    from robotics_sim.session import ActivitySession, TASKS
+    session=ActivitySession('7','escape_room_mission')
+    try:
+        assert not any('example' in task for task in TASKS['7'])
+        with pytest.raises(NotImplementedError,match='StudentEscapeController.command'):
+            session.step(single=True)
+        assert session.laboratory.outcome=='ERROR'
+        assert session.robot.wheel_velocities==(0,0)
+    finally:
+        session.close()

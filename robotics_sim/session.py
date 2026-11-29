@@ -13,12 +13,15 @@ from .exercises.lesson04 import activity as sensors_activity
 from .exercises.lesson04 import gui as sensors_gui
 from .exercises.lesson04.gui import SENSOR_EXERCISES
 from .exercises.lesson05 import gui as arm_gui
-from .exercises.lesson08 import activity as escape_activity
+from .exercises.lesson06 import gui as mobile_arm_gui
+from .exercises.lesson07 import activity as escape_activity
+from .exercises.lesson07 import gui as escape_gui
 
 
 LESSONS = {"1": "Lesson 1 - System overview", "2": "Lesson 2 - Frames and transformations",
            "3": "Lesson 3 - Mobile base kinematics", "4": "Lesson 4 - Sensors and obstacle control",
-           "5": "Lesson 5 - Planar arm", "8": "Lesson 8 - Escape the Lab (scene preview)"}
+           "5": "Lesson 5 - Planar arm", "6": "Lesson 6 - Mobile manipulator",
+           "7": "Lesson 7 - Escape the Lab"}
 TASKS = {
     "1": {"straight": "Preview: straight-line motion", "circle": "Preview: circular motion", "square": "Preview: square motion"},
     "2": {"planar": "Module 1: Planar transforms",
@@ -40,7 +43,9 @@ TASKS = {
           "sensor_avoidance": "Reach a goal and avoid an obstacle"},
     "5": {"arm_forward": "Forward kinematics: endpoint",
           "arm_control": "Control the end-effector"},
-    "8": {"escape_room_preview": "Explore the final escape-room scene"},
+    "6": {"mobile_arm": "Position the base and reach a target"},
+    "7": {"escape_room_preview": "Explore the final escape-room scene",
+          "escape_room_mission": "Run the escape-room mission"},
 }
 # Retain older recordings/batch experiments without including them in the course menu.
 LEGACY_TASKS = {"4": {
@@ -56,6 +61,8 @@ def task_title(lesson, task):
     return {**LEGACY_TASKS.get(lesson, {}), **TASKS[lesson]}[task]
 
 DESCRIPTIONS = {
+    "escape_room_mission": "Run your saved StudentEscapeController in the same desktop laboratory. Use 120 s. Navigation, arm motion and frame calculations call your completed Student methods from Lessons 3-6. Start, Pause, Step, Reload exercise and Export CSV work as in the earlier lessons; crate, switch and exit events are independently verified.",
+    "mobile_arm": "Compose world, base and arm frames. Express a world target in the arm frame, choose a reachable base pose, then observe POSITION_BASE, MOVE_ARM and DONE. Student mode runs your saved Lesson 3 pose controller, Lesson 5 arm model/controller and Lesson 6 geometry, with no reference fallback. The arm is horizontal and kinematic; this task has no obstacles or grasping.",
     "escape_room_preview": "Scene preview: inspect a compact laboratory with barriers, an equipment bench, a raised control deck, a crate in front of a switch and an optional medical kit. Solid walls enclose the room; only the green exit portal is passable. The portal is open for this preview. Orbit, pan and zoom to inspect. The robot and its display-only folded arm remain stationary; no controller, interactions or mission solution are included.",
     "spatial": "Compose T_world_base and T_base_sensor, then transform P_sensor=(0,1,0). Base: Rz(90 deg), (1,2,0) m; sensor: Rx(90 deg), (0.2,0,0.5) m. Expected sensor origin (1,2.2,0.5), point (1,2.2,1.5) m. Edit solve_spatial_task. The base frame is at ground level as in the notes; the robot body centre is above it.",
     "rpy": "Assignment: sensor angles (roll,pitch,yaw)=(pi/6,-pi/9,2pi/9) rad and v_s=(1,0,0). Implement the expanded RPY matrix and Rz Ry Rx in solve_rpy_task. The sensor frame and purple vector show your result for this assignment. Compare v_w with (0.720,0.604,0.342). Checks compare the full matrix with the expected rotation and your product, and test orthogonality and determinant. The drawing origin is offset vertically for visibility; directions are not translated.",
@@ -82,7 +89,9 @@ DESCRIPTIONS = {
 
 # Paths are relative to the simulator folder; previews need no implementation.
 ACTIVITY_FILES = {
-    "escape_room_preview": ("Scene preview only. Optional: customize the primitive shapes, save and click Reload exercise.", "robotics_sim/exercises/lesson08/activity.py"),
+    "escape_room_mission": ("Complete StudentEscapeController.command; save and click Reload exercise. Earlier Student controllers must also be complete.", "robotics_sim/exercises/lesson07/mission.py"),
+    "mobile_arm": ("Complete StudentMobileGeometry.world_tip, target_in_arm and choose_base_goal; select student, save and click Reload exercise.", "robotics_sim/exercises/lesson06/coordination.py"),
+    "escape_room_preview": ("Scene preview only. Optional: customize the primitive shapes, save and click Reload exercise.", "robotics_sim/exercises/lesson07/activity.py"),
     "spatial": ("Edit solve_spatial_task; save and click Reload exercise.", "robotics_sim/exercises/lesson02/spatial.py"),
     "rpy": ("Edit solve_rpy_task; save and click Reload exercise.", "robotics_sim/exercises/lesson02/rpy.py"),
     "quaternions": ("Edit solve_quaternion_task and hamilton (wxyz); save and click Reload exercise.", "robotics_sim/exercises/lesson02/quaternions.py"),
@@ -186,9 +195,17 @@ class ActivitySession:
         self.samples = []
 
     def _build_activity(self, kinematics):
-        if self.lesson == "8":
+        if self.task == "escape_room_mission":
+            self.laboratory = escape_gui.EscapeMissionActivity(self.world, duration=self.duration)
+            self.robot = self.laboratory.robot
+            update = None  # The mission owns the callback on the shared simulator.
+        elif self.lesson == "7":
             self.robot = escape_activity.setup(self.world)
             update = escape_activity.update
+        elif self.lesson == "6":
+            self.laboratory = mobile_arm_gui.MobileArmActivity(self.world, model=self.exercise_model)
+            self.robot = self.laboratory.robot
+            update = lambda robot, time, dt: self.laboratory.step(dt)
         elif self.lesson == "5":
             options = {"target": self.goal[:2]} if self.goal is not None else {}
             self.laboratory = arm_gui.ArmActivity(self.world, self.task, model=self.exercise_model, **options)
@@ -226,7 +243,8 @@ class ActivitySession:
             self.outcome = self.laboratory.outcome
         self.planar_scene = (frames_activity.setup_planar_scene(self.robot)
                              if self.task == "planar" else None)
-        self.sim = Simulator(self.world, self.robot, update=update)
+        self.sim = (self.laboratory.room.sim if self.task == "escape_room_mission" else
+                    Simulator(self.world, self.robot, update=update))
         if self.lesson == "4" and self.laboratory is None:
             self.sensors = example.setup_sensors(
                 self.robot, task=self.task, mode=self.sensor_mode, dt=self.dt)
@@ -245,7 +263,7 @@ class ActivitySession:
         if self.state != "Running" and not single:
             return
         goal_index = self.controller.index if self.controller is not None else None
-        pose = self.sim.step()
+        pose = self.laboratory.advance() if self.task == "escape_room_mission" else self.sim.step()
         if self.task in SENSOR_EXERCISES:
             self.laboratory.after_step(self.sim.time, self.sim.steps, self.dt,
                                        final=self.sim.steps >= self.total_steps)
@@ -304,6 +322,8 @@ class ActivitySession:
             writer = csv.writer(stream)
             writer.writerow(self.columns)
             writer.writerows(self.samples)
+        if self.task == "escape_room_mission":
+            self.laboratory.room.export(path.with_suffix(''))
         if self.sensors is not None:
             sensor_path = path.with_name(path.stem + "_sensors.csv")
             with sensor_path.open("w", newline="", encoding="utf-8") as stream:

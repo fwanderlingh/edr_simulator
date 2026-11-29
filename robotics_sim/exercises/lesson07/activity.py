@@ -2,13 +2,15 @@
 
 Inspired by docs/the_escape_room_plan.md and its Area 86 reference image.
 Everything is static except the existing, stationary mobile-base plant. The
-folded arm is a display model, not an articulated or controllable manipulator.
+planar 2R arm uses the same geometry and initial joints as the mission.
 There are no triggers, door logic, grasping, waypoints or autonomous actions.
 """
 
 import math
+import numpy as np
 
 from robotics_sim import DifferentialDriveRobot, Pose
+from robotics_sim.sim.references.planar_arm import ReferencePlanarArm
 
 
 # Inner room faces; the north wall has exactly one opening.
@@ -18,6 +20,12 @@ WALL_THICKNESS = 0.18
 WALL_HEIGHT = 0.72
 EXIT_X = (2.35, 3.85)
 START = (-3.2, -2.25)
+ARM_MOUNT = np.array([0.15, 0.0])
+ARM_HEIGHT = 0.35
+ARM_LINKS = (0.5, 0.5)
+ARM_INITIAL = (0.2, 0.5)
+CRATE_TARGET = (1.08, 2.12)
+SWITCH_TARGET = (1.08, 2.752)
 CAMERA = {"target": (0.0, 0.20, 0.15), "distance": 14.0,
           "yaw": 32.0, "pitch": -58.0}
 
@@ -31,7 +39,16 @@ GREEN = (0.22, 0.68, 0.43, 1)
 RED = (0.85, 0.22, 0.20, 1)
 
 
-def setup(world):
+def arm_points(pose, q, plant):
+    """Independent plant geometry shared by preview, mission and desktop drawing."""
+    elbow = plant.l1 * np.array([math.cos(q[0]), math.sin(q[0])])
+    local = np.array([np.zeros(2), elbow, plant.forward(q)]) + ARM_MOUNT
+    c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+    xy = local @ np.array([[c, s], [-s, c]]) + (pose.x, pose.y)
+    return np.column_stack((xy, np.full(3, ARM_HEIGHT)))
+
+
+def setup(world, *, display_arm=True):
     """Build an enclosed teaching set; returning a robot keeps the shared UI."""
     world.exact_occlusion = True
     groups = {}
@@ -40,14 +57,6 @@ def setup(world):
         body = world.add_box(Pose(*center, yaw=yaw, pitch=pitch), size=size, color=color)
         groups.setdefault(group, []).append(body)
         return body
-
-    def beam(group, start, end, width, color):
-        delta = tuple(b - a for a, b in zip(start, end))
-        length = math.sqrt(sum(v * v for v in delta))
-        box(group, tuple((a + b) / 2 for a, b in zip(start, end)),
-            (length, width, width), color,
-            yaw=math.atan2(delta[1], delta[0]),
-            pitch=-math.atan2(delta[2], math.hypot(*delta[:2])))
 
     def wall(center, size):
         box("perimeter", center, size, WALL)
@@ -140,21 +149,15 @@ def setup(world):
         box("markers", (x, y, .30), (.075, .075, .06), AMBER)
 
     robot = DifferentialDriveRobot(world, Pose(x=START[0], y=START[1], z=.17))
-    # Display-only folded arm: a pedestal, two links and a two-finger gripper.
     sx, sy = START
-    box("display_arm", (sx, sy, .41), (.19, .20, .18), DARK)
-    shoulder, elbow, wrist = (sx, sy, .5), (sx + .24, sy, .79), (sx - .19, sy, .88)
-    beam("display_arm", shoulder, elbow, .10, TEAL)
-    beam("display_arm", elbow, wrist, .085, TEAL)
-    box("display_arm", elbow, (.15, .15, .15), DARK)
-    box("display_arm", wrist, (.12, .17, .10), DARK)
-    for dy in (-.07, .07):
-        box("display_arm", (wrist[0] - .09, sy + dy, wrist[2]), (.18, .035, .055), LIGHT)
+    if display_arm:
+        plant = ReferencePlanarArm(*ARM_LINKS)
+        world.preview_arm_points = lambda: arm_points(robot.pose(), ARM_INITIAL, plant)
 
     world.preview_groups = {name: tuple(bodies) for name, bodies in groups.items()}
     world.preview_camera = dict(CAMERA)
     world.preview_labels = (
-        ((sx, sy, 1.0), "Robot / folded arm"),
+        ((sx, sy, .55), "Robot / planar 2R arm"),
         ((-3.0, 2.63, 1.16), "Control deck"),
         ((1.08, 2.752, 1.02), "Switch"),
         ((1.08, 2.12, .77), "Blocking crate"),

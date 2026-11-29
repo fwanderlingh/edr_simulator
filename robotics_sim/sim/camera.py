@@ -62,3 +62,10 @@ class Camera:
         if not -1 <= z <= 1:
             return None
         return (x + 1) * self.width / 2, (1 - y) * self.height / 2
+
+    def projected_length(self, point, length):
+        """Pixel size of a camera-facing world length at the point's depth."""
+        clip = self.transform @ np.append(point, 1)
+        if clip[3] <= 0 or not -clip[3] <= clip[2] <= clip[3]:
+            return None
+        return length * self.projection[1, 1] * self.height / (2 * clip[3])

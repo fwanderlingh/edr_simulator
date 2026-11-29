@@ -1,0 +1,115 @@
+# Lesson 7: Escape the Lab - scene preview
+
+Choose **Lesson 7 - Escape the Lab (scene preview)**, then **Explore the final
+escape-room scene**. The complete set appears immediately in Ready. Orbit,
+pan and zoom to show it to the class; **View > Reset camera** restores its
+overview. On Windows you can also launch `start-simulator.cmd -Lesson 7`;
+on Ubuntu, use `bash start-simulator.sh --lesson 7`.
+
+![Escape the Lab scene preview](../../../img/escape_room_preview.png)
+
+The scene follows the course escape-room plan and takes visual cues from its
+Area 86 image: a compact laboratory with modular equipment, barriers on feet,
+stacked crates, a control console on a raised deck and high-visibility rails.
+There is a stationary mobile base with the mission's planar 2R arm, a crate in front
+of a red switch, an optional first-aid kit and a green exit portal. Labels name
+the main objects without marking a route or an action sequence.
+
+Solid walls close all four sides of the room. Only the 1.5 m north-wall exit
+is open; its door leaf is parked overhead. The opening is intentional for this
+scene preview, rather than an automatically unlocked door. The room's inner
+dimensions are 8.8 by 7 m. Low walls make the interior visible while their
+collision geometry encloses the base.
+
+This is a static environment preview. The arm shares its link lengths, mounting
+frame, initial joints and desktop drawing with the mission. Zoom and
+`ARM_THICKNESS_SCALE` in `robotics_sim/app.py` affect both views identically.
+The joints stay at their initial angles; the switch, crates and medical kit are fixed props.
+No controller, perception pipeline, grasping, door trigger, waypoint route,
+scoring or mission solution is included. **Start** and **Step** only advance
+the shared simulation clock; they leave the scene stationary.
+
+To change the set, edit [activity.py](activity.py), save, then click **Reload
+exercise**. `setup(world)` constructs it using solid-colour primitive shapes;
+`update` issues only a zero-velocity command. The scene uses the existing
+retained viewport, with no texture assets, imported meshes or additional
+rendering dependencies. A cached partition of the solid faces maintains
+occlusion while orbiting, including long perimeter walls; it is rebuilt only
+if an object's pose changes. Room dimensions, opening and overview camera are
+declared at the top of the file.
+
+## Take-home project (EDR.07)
+
+Lesson 6 is the final taught lesson; Lesson 7 is an independent final assignment.
+The scene-preview task above remains available. For the actual student activity,
+choose **Lesson 7 - Escape the Lab > Run the escape-room mission**, set **120 s**,
+and use the normal **Start**, **Step**, **Reload exercise** and **Export CSV**
+buttons. Complete [`StudentEscapeController.command`](mission.py), reusing
+your saved Student controllers from Lessons 3–6. Reload refreshes all these
+files. There is no example mode: the activity runs the current Student files.
+Export CSV also saves a folder with the trajectory, events and result JSON.
+
+The file follows the earlier controller exercises: `StudentEscapeController`
+inherits the supplied `EscapeController` from [`_runtime.py`](_runtime.py).
+Only `command` is an exercise. Set `INITIAL_PHASE`, `REACH`, `WAYPOINTS` and
+`EXIT_WAYPOINTS` at the top of `mission.py`; the inherited initializer provides
+`self.components`, `self.phase`, `self.reach`, `self.waypoints`,
+`self.exit_waypoints`, `self.index = 0` and `self.goal = None`.
+
+The shared environment supplies the closed door, geometric crate/switch events
+and performance logging. To run from the terminal instead, use the simulator's
+Python environment:
+
+```powershell
+# Windows
+.conda/python.exe -m robotics_sim.exercises.lesson07.run --output output/escape
+```
+
+```bash
+# Ubuntu
+.conda/bin/python -m robotics_sim.exercises.lesson07.run --output output/escape
+```
+
+Add `--gui` to view the PyBullet scene. The environment API and independent
+checks are in [`sim/escape_room.py`](../../sim/escape_room.py). Return a
+`MissionCommand` with `NAVIGATE` and goal `(x,y,yaw)`, `REACH` and target
+`crate`/`switch`, or `STOP`. `observation` contains time, pose, base arrival and
+verified crate/door/exit flags. Choose your own state sequence and waypoints;
+no completed policy is distributed. Grasping and contact forces are not required.
+
+The actual saved **Student methods** are used: wheel kinematics and pose control
+(Lesson 3), sectors and obstacle supervisor (4), arm model/control (5), frame
+transformations and base positioning (6), and mission policy (7). Unfinished
+methods raise errors and stop the robot; they are not replaced by references.
+The supplied LiDAR and independent physical/arm plant verify measurements and
+events. The policy chooses goals; the existing controllers generate commands.
+
+The mission includes the supplied LiDAR at 10 Hz. During `NAVIGATE`, its current
+scan is passed to your `StudentSectors.summarize`, then to
+`StudentObstacleSupervisor.command` and the pose controller. The desktop scene
+shows green hit rays and dashed gray misses; the inspector shows sample time,
+front/left/right minima and the obstacle-supervisor phase. The scan remains
+available while the arm moves, while base commands stay zero during `REACH`.
+
+Parameter changes affect these same objects. In particular, `BYPASS_DISTANCE`
+in `lesson04/avoidance.py` sets `self.bypass_distance`, changing the intermediate
+goal in `DETOUR`. Tuning it can improve controller performance, but the effect
+depends on the scene and whether detours occur. Restart the terminal command
+after saving (or use **Reload exercise** for GUI labs). `result.json` records
+actual classes, parameters and call counts.
+
+Common limits are 5 rad/s per wheel (radius 0.12 m, track 0.42 m), 1 rad/s per
+arm joint, two 0.5 m links and a conservative base radius of 0.35 m. The endpoint
+must remain within 0.05 m of each target with the base stationary for 0.20 s.
+Only the blocking crate moves to deposit `(-3.6,-2.8)`; other crates remain
+obstacles. The switch opens the door only after crate removal. Success requires
+the base to cross the opening fully, then stop outside. Tune gains, thresholds
+and routes while retaining these common limits and event conditions.
+
+Submit a ZIP with source code, README/run instructions, configuration,
+trajectory/event CSV logs, result JSON files and a short PDF performance report (about 2–4 pages).
+Record every attempt, including failures: success, simulated completion time,
+collision episodes and base path length. Use the EDR.07 protocol for repeated
+runs. The rubric is **mission completed: 50; completion time: 25; collisions
+avoided: 15; path efficiency: 10**, totalling 100. The optional medical kit
+does not change these weights.

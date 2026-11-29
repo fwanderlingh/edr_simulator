@@ -47,7 +47,7 @@ def visibility_mismatches(session, scene, camera):
     (180, -30), (225, -55), (270, -35), (315, -65),
 ])
 def test_escape_room_occlusion_matches_physics_from_all_sides(yaw, pitch):
-    session = ActivitySession("8")
+    session = ActivitySession("7")
     try:
         scene, camera = BoxScene(session.world), Camera()
         for name, value in session.world.preview_camera.items():
