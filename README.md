@@ -343,8 +343,20 @@ restores the unfinished exercises. Opening the exported mission shows its scene;
 Start or Step reports **not implemented** until `command()` is completed.
 
 The supplied environment provides the initially closed door, verified geometric
-events and metric logging. Terminal runs remain available with the simulator's
-Python environment:
+events and metric logging.
+
+Reaching the crate triggers a one-second slide to the left; the mission waits
+for it to finish. The button is level with the arm and visibly depresses and
+returns when pressed. The door opens at full depression.
+The medical kit stands on the floor, with its cross facing the robot's starting
+side and its collection point at arm height. The teacher policy collects it
+first, passing north of the small floor obstacle before moving the crate, and
+exits with a smaller kit attached to the robot's rear. This optional objective
+earns **10 bonus points** after a completed escape, in addition to the main
+100-point rubric. Set `COLLECT_MEDKIT = False` in `lesson07/mission.py` to run
+only the main mission. The results record `medkit_collected` and `bonus_points`.
+
+Terminal runs remain available with the simulator's Python environment:
 
 ```powershell
 # Windows, after the launcher has set up the runtime
@@ -357,7 +369,7 @@ Python environment:
 ```
 
 Add `--gui` to watch the mission in PyBullet. The policy returns `MissionCommand`
-with `NAVIGATE` and a base goal, `REACH` and target `crate`/`switch`, or `STOP`.
+with `NAVIGATE` and a base goal, `REACH` and target `crate`/`switch`/`medkit`, or `STOP`.
 The selected Student implementations from Lessons 3–6 actually execute those
 requests; incomplete methods stop with an error instead of falling back to a
 reference. Runtime verification remains independent of student predictions.

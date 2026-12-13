@@ -13,13 +13,16 @@ INITIAL_PHASE = "START"
 REACH = 0.78             # desired target distance in the manipulator-base frame [m]
 WAYPOINTS = ()          # optional navigation poses (x [m], y [m], yaw [rad])
 EXIT_WAYPOINTS = ()     # optional exit navigation poses, with the same units
+COLLECT_MEDKIT = False  # optional +10-point objective; the main mission is worth 100
+MEDKIT_WAYPOINTS = ()   # optional approach poses for the medkit
 
 
 class StudentEscapeController(EscapeController):
     def command(self, observation):
         """Return MissionCommand; keep state in self.phase or your own attributes.
 
-        observation: time, pose, base_arrived, crate_moved, door_open, outside.
+        observation: time, pose, base_arrived, crate_moved, door_open, outside,
+        medkit_collected (optional bonus). REACH accepts target="medkit".
         self.components.base_goal(pose, target_xy, reach) calls your Lesson 6
         choose_base_goal. The runtime executes NAVIGATE through your Lesson 4
         sectors/supervisor and Lesson 3 pose controller; REACH through your

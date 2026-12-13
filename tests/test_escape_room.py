@@ -60,6 +60,41 @@ def test_dense_perimeter_scan_finds_only_the_exit_opening():
         session.close()
 
 
+def test_visible_button_and_its_housing_are_at_arm_height():
+    session = ActivitySession('7')
+    try:
+        parts = session.world.preview_groups['switch']
+        button, _ = bullet.getBasePositionAndOrientation(parts[-1],
+            physicsClientId=session.world.physics.client)
+        housing, _ = bullet.getBasePositionAndOrientation(parts[-2],
+            physicsClientId=session.world.physics.client)
+        np.testing.assert_allclose(button, [*activity.SWITCH_TARGET, activity.ARM_HEIGHT])
+        assert housing[2] == pytest.approx(activity.ARM_HEIGHT)
+    finally:
+        session.close()
+
+
+def test_medkit_stands_on_the_floor_facing_the_start_with_a_reachable_handle():
+    session = ActivitySession('7')
+    try:
+        parts = session.world.preview_groups['medical_station']
+        client = session.world.physics.client
+        assert len(parts) == 4  # case, cross and handle; no shelf
+        position, rotation = bullet.getBasePositionAndOrientation(parts[0], physicsClientId=client)
+        assert position[2] == pytest.approx(activity.MEDKIT_CASE_HEIGHT / 2)
+        assert bullet.getAABB(parts[0], physicsClientId=client)[0][2] == pytest.approx(0)
+        assert bullet.getEulerFromQuaternion(rotation)[2] == pytest.approx(-np.pi / 2)
+        cross, _ = bullet.getBasePositionAndOrientation(parts[1], physicsClientId=client)
+        assert cross[2] < activity.ARM_HEIGHT
+        assert cross[0] < position[0]  # west-facing cross, toward the starting robot
+        handle, _ = bullet.getBasePositionAndOrientation(parts[-1], physicsClientId=client)
+        np.testing.assert_allclose(handle, (*activity.MEDKIT_TARGET, activity.ARM_HEIGHT))
+        assert bullet.getAABB(parts[0], physicsClientId=client)[1][2] == pytest.approx(
+            bullet.getAABB(parts[-1], physicsClientId=client)[0][2])
+    finally:
+        session.close()
+
+
 def test_preview_uses_the_actual_mission_arm_geometry():
     preview = ActivitySession('7')
     mission = ActivitySession('7', 'escape_room_mission')

@@ -24,7 +24,9 @@ collision geometry encloses the base.
 This is a static environment preview. The arm shares its link lengths, manipulator-base
 frame, initial joints and desktop drawing with the mission. Zoom and
 `ARM_THICKNESS_SCALE` in `robotics_sim/app.py` affect both views identically.
-The joints stay at their initial angles; the switch, crates and medical kit are fixed props.
+The joints stay at their initial angles; the switch, crates and medical kit are fixed props
+in the preview. The kit stands on the floor, with its handle centred at the arm's
+0.35 m height and its cross facing west toward the robot's starting side.
 No controller, perception pipeline, grasping, door trigger, waypoint route,
 scoring or mission solution is included. **Start** and **Step** only advance
 the shared simulation clock; they leave the scene stationary.
@@ -49,7 +51,7 @@ your saved Student controllers from Lessons 3–6. Reload refreshes all these
 files. There is no example mode: the activity runs the current Student files.
 Export CSV also saves a folder with the trajectory, events and result JSON.
 
-The course repository includes the completed mission and its prerequisite
+The course repository includes the completed mission, optional medkit collection and its prerequisite
 Student methods, so this same activity runs directly in the normal GUI.
 The public student export replaces them with TODO exercises: the scene opens,
 but Start or Step shows **Exercise not implemented yet: Mission not implemented**
@@ -80,8 +82,8 @@ Python environment:
 Add `--gui` to view the PyBullet scene. The environment API and independent
 checks are in [`sim/escape_room.py`](../../sim/escape_room.py). Return a
 `MissionCommand` with `NAVIGATE` and goal `(x,y,yaw)`, `REACH` and target
-`crate`/`switch`, or `STOP`. `observation` contains time, pose, base arrival and
-verified crate/door/exit flags. Choose your own state sequence and waypoints;
+`crate`/`switch`/`medkit`, or `STOP`. `observation` contains time, pose, base arrival and
+verified crate/door/exit flags, plus the optional `medkit_collected` flag. Choose your own state sequence and waypoints;
 no completed policy is distributed. Grasping and contact forces are not required.
 
 The actual saved **Student methods** are used: wheel kinematics and pose control
@@ -119,8 +121,13 @@ arm joint, two 0.5 m links and a conservative base radius of 0.35 m. The endpoin
 must remain within 0.05 m of each target with the base stationary for 0.20 s.
 This mission interaction tolerance is distinct from the 0.01 m endpoint
 tolerance used in the Lesson 6 exercise.
-Only the blocking crate moves to deposit `(-3.6,-2.8)`; other crates remain
-obstacles. The switch opens the door only after crate removal. Success requires
+After the dwell, only the blocking crate slides 1.2 m left in 1.0 simulated
+second to `(-0.12, 2.12)`. Its collision geometry and label follow the motion;
+`crate_moved` is confirmed only when the slide finishes. Base and arm remain
+still during the slide. Other crates remain obstacles. The visible switch is
+at the arm height of 0.35 m. After its dwell it depresses 0.025 m and springs
+back over 0.30 s, opening the door at full depression. These animations count
+toward simulated mission time. Success requires
 the base to cross the opening fully, then stop outside. Tune gains, thresholds
 and routes while retaining these common limits and event conditions.
 
@@ -129,5 +136,17 @@ trajectory/event CSV logs, result JSON files and a short PDF performance report 
 Record every attempt, including failures: success, simulated completion time,
 collision episodes and base path length. Use the EDR.07 protocol for repeated
 runs. The rubric is **mission completed: 50; completion time: 25; collisions
-avoided: 15; path efficiency: 10**, totalling 100. The optional medical kit
-does not change these weights.
+avoided: 15; path efficiency: 10**, totalling 100. Collecting the optional medical
+kit and completing the escape earns **10 additional bonus points**, for a maximum
+of **110**. Compare time and path metrics separately for runs with and without
+the bonus detour.
+
+Use `REACH` with `target="medkit"` at the handle centre `(3.20, -2.35, 0.35)`, with the same
+stationary-base and 0.20 s dwell conditions. Only the environment sets
+`observation.medkit_collected` and emits `MEDKIT_COLLECTED`. The floor kit is
+replaced by a smaller case rigidly attached to the robot's rear, following its
+translation and heading. No grasping controller is required. Collection is
+optional for `DONE`; `result.json` records `medkit_collected` and `bonus_points`,
+awarding the bonus only after a completed escape. The teacher policy collects
+it first, before moving the crate, passing north of the small floor obstacle
+near the start. `COLLECT_MEDKIT = False` runs the main mission alone.

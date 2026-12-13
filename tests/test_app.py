@@ -1142,13 +1142,38 @@ def test_completed_escape_mission_runs_in_the_normal_gui(tmp_path):
     try:
         app.single_step()
         assert app.session.sim.steps == 1 and not app._notice
+        app._render()
+        room_tree = app.renderer.scene._surface_tree
+        rendered = set()
         app.toggle_running()
         while app.session.state == 'Running':
             app.session.step()
+            room = app.session.laboratory.room
+            if room.crate_moving and room.crate_push_progress >= .5 and 'crate' not in rendered:
+                app._render()
+                labels = [app.canvas.itemcget(item, 'text')
+                          for item in app.canvas.find_withtag('label-text')]
+                assert 'Moving crate' in labels
+                assert app.renderer.scene._surface_tree is room_tree
+                rendered.add('crate')
+            if room.button_moving and not room.door_open and 'button' not in rendered:
+                app._render()
+                labels = [app.canvas.itemcget(item, 'text')
+                          for item in app.canvas.find_withtag('label-text')]
+                assert 'Pressing switch' in labels
+                rendered.add('button')
+            if room.medkit_collected and 'medkit' not in rendered:
+                app._render()
+                labels = [app.canvas.itemcget(item, 'text')
+                          for item in app.canvas.find_withtag('label-text')]
+                assert 'Medkit collected' in labels
+                rendered.add('medkit')
         app._update_status()
         app._render()
         assert app.session.outcome == 'DONE'
         assert app.session.laboratory.room.collisions == 0
+        assert rendered == {'crate', 'button', 'medkit'}
+        assert room.bonus_points == 10
         assert not app._notice
     finally:
         app.close()

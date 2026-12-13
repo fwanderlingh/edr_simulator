@@ -29,7 +29,16 @@ ARM_MOUNT = np.array([0.15, 0.0, ARM_HEIGHT - BASE_HEIGHT])
 ARM_LINKS = (0.5, 0.5)
 ARM_INITIAL = (0.2, 0.5)
 CRATE_TARGET = (1.08, 2.12)
+CRATE_PUSH_DISTANCE = 1.2        # slide left along world x [m]
+CRATE_DEPOSIT = (CRATE_TARGET[0] - CRATE_PUSH_DISTANCE, CRATE_TARGET[1])
 SWITCH_TARGET = (1.08, 2.752)
+MEDKIT_POSITION = (3.2, -2.35)
+MEDKIT_YAW = -math.pi / 2  # cross faces west, toward the robot's starting side
+MEDKIT_TARGET = MEDKIT_POSITION  # handle centre, at the end-effector height
+MEDKIT_CASE_HEIGHT = ARM_HEIGHT - .035
+MEDKIT_BONUS_POINTS = 10
+MEDKIT_CARRY_SCALE = .45
+MEDKIT_CARRY_POSE = Pose(x=-.18, y=0, z=.15, yaw=-math.pi / 2)
 CAMERA = {"target": (0.0, 0.20, 0.15), "distance": 14.0,
           "yaw": 32.0, "pitch": -58.0}
 
@@ -41,6 +50,33 @@ AMBER = (0.94, 0.60, 0.16, 1)
 CRATE = (0.67, 0.43, 0.22, 1)
 GREEN = (0.22, 0.68, 0.43, 1)
 RED = (0.85, 0.22, 0.20, 1)
+
+
+def medkit_parts(scale=1):
+    """Box centres, sizes and colours in the kit frame, whose origin is on the floor."""
+    return tuple((np.asarray(center) * scale, np.asarray(size) * scale, color)
+                 for center, size, color in (
+                     ((0, 0, MEDKIT_CASE_HEIGHT / 2), (.50, .28, MEDKIT_CASE_HEIGHT), LIGHT),
+                     ((0, -.153, MEDKIT_CASE_HEIGHT / 2), (.08, .025, .23), RED),
+                     ((0, -.155, MEDKIT_CASE_HEIGHT / 2), (.24, .03, .075), RED),
+                     ((0, 0, ARM_HEIGHT), (.21, .08, .07), DARK)))
+
+
+def add_medkit(world, pose, *, scale=1, collision=True):
+    """Build the same recognizable case on the floor or as a smaller carried prop."""
+    bodies = []
+    client = world.physics.client
+    orientation = bullet.getQuaternionFromEuler((pose.roll, pose.pitch, pose.yaw))
+    for center, size, color in medkit_parts(scale):
+        position = transform_point(pose.matrix(), center)
+        visual = bullet.createVisualShape(bullet.GEOM_BOX, halfExtents=size / 2,
+                                         rgbaColor=color, physicsClientId=client)
+        shape = (bullet.createCollisionShape(bullet.GEOM_BOX, halfExtents=size / 2,
+                                             physicsClientId=client) if collision else -1)
+        bodies.append(bullet.createMultiBody(baseMass=0, baseCollisionShapeIndex=shape,
+            baseVisualShapeIndex=visual, basePosition=position, baseOrientation=orientation,
+            physicsClientId=client))
+    return tuple(bodies)
 
 
 def arm_points(pose, q, plant):
@@ -142,18 +178,14 @@ def setup(world, *, display_arm=True):
     crate(2.85, .62, 0, .5)
     crate(2.85, .62, .5, .36)
     crate(-3.65, .05, 0, .43)
-    box("switch", (1.08, 2.91, .38), (.30, .30, .76), DARK)
-    box("switch", (1.08, 2.91, .85), (.46, .28, .28), LIGHT)
-    box("switch", (1.08, 2.752, .85), (.18, .035, .18), RED)
+    switch_post_height = ARM_HEIGHT - .14
+    box("switch", (1.08, 2.91, switch_post_height / 2), (.30, .30, switch_post_height), DARK)
+    box("switch", (1.08, 2.91, ARM_HEIGHT), (.46, .28, .28), LIGHT)
+    box("switch", (*SWITCH_TARGET, ARM_HEIGHT), (.18, .035, .18), RED)
 
-    # A side objective from the guide: a recognizable first-aid kit on a shelf.
-    for x in (2.85, 3.55):
-        box("medical_station", (x, -2.35, .24), (.10, .46, .48), DARK)
-    box("medical_station", (3.2, -2.35, .5), (1.0, .6, .07), LIGHT)
-    box("medical_station", (3.2, -2.35, .71), (.50, .28, .35), LIGHT)
-    box("medical_station", (3.2, -2.503, .71), (.08, .025, .23), RED)
-    box("medical_station", (3.2, -2.505, .71), (.24, .03, .075), RED)
-    box("medical_station", (3.2, -2.35, .92), (.21, .08, .07), DARK)
+    # Optional bonus: floor-standing case with its cross facing the robot's approach.
+    groups["medical_station"] = list(add_medkit(world,
+        Pose(*MEDKIT_POSITION, z=0, yaw=MEDKIT_YAW)))
     for x, y in ((-.35, -2.5), (2.5, -1.65)):
         box("markers", (x, y, .035), (.34, .34, .07), DARK)
         box("markers", (x, y, .13), (.23, .23, .12), AMBER)
@@ -173,9 +205,9 @@ def setup(world, *, display_arm=True):
     world.preview_labels = (
         ((sx, sy, .55), "Robot / planar 2R arm"),
         ((-3.0, 2.63, 1.16), "Control deck"),
-        ((1.08, 2.752, 1.02), "Switch"),
+        ((*SWITCH_TARGET, ARM_HEIGHT + .17), "Switch"),
         ((1.08, 2.12, .77), "Blocking crate"),
-        ((3.2, -2.35, 1.0), "Medical kit"),
+        ((*MEDKIT_POSITION, ARM_HEIGHT + .13), "Medical kit"),
         ((exit_center, h + .64, .05), "EXIT"),
     )
     return robot

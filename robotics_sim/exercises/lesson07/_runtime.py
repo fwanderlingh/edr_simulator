@@ -13,7 +13,7 @@ class EscapeController:
     """
 
     def __init__(self, components, *, reach=None, waypoints=None, exit_waypoints=None,
-                 initial_phase=None):
+                 initial_phase=None, collect_medkit=None):
         settings = sys.modules[type(self).__module__]
         reach = getattr(settings, 'REACH', .78) if reach is None else reach
         initial_phase = getattr(settings, 'INITIAL_PHASE', 'START') if initial_phase is None else initial_phase
@@ -27,6 +27,9 @@ class EscapeController:
         self.reach = reach
         self.waypoints = self._poses(waypoints)
         self.exit_waypoints = self._poses(exit_waypoints)
+        self.medkit_waypoints = self._poses(getattr(settings, 'MEDKIT_WAYPOINTS', ()))
+        self.collect_medkit = (getattr(settings, 'COLLECT_MEDKIT', False)
+                               if collect_medkit is None else collect_medkit)
         self.phase = initial_phase
         self.index = 0
         self.goal = None

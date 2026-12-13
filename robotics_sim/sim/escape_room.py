@@ -16,6 +16,7 @@ import numpy as np
 import pybullet as bullet
 
 from robotics_sim import Pose, World, Simulator
+from robotics_sim.geometry.rotations import matrix_to_quaternion
 from robotics_sim.exercises.lesson03._control_runtime import controller_parameters
 from robotics_sim.exercises.lesson04._runtime import supervisor_parameters
 from robotics_sim.exercises.lesson04.sensors.suite import SensorSuite
@@ -28,7 +29,8 @@ from robotics_sim.exercises.lesson07 import activity, mission
 # Common challenge rules. Tuning gains and thresholds must respect these limits.
 CRATE = activity.CRATE_TARGET
 SWITCH = activity.SWITCH_TARGET
-DEPOSIT = (-3.6, -2.8)
+MEDKIT = activity.MEDKIT_TARGET
+DEPOSIT = activity.CRATE_DEPOSIT
 MOUNT = activity.ARM_MOUNT
 HEIGHT = activity.ARM_HEIGHT
 BASE_RADIUS = 0.35  # conservative footprint, including decorative wheels
@@ -36,6 +38,9 @@ WHEEL_LIMIT = 5.0
 JOINT_LIMIT = 1.0
 TIP_TOLERANCE = 0.05
 HOLD_TIME = 0.20
+CRATE_PUSH_DURATION = 1.0  # simulated seconds, after the interaction dwell
+BUTTON_PUSH_DURATION = 0.30  # depress, then release [simulated seconds]
+BUTTON_TRAVEL = 0.025  # inward along world y [m]
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,7 @@ class Observation:
     crate_moved: bool
     door_open: bool
     outside: bool
+    medkit_collected: bool = False
 
 
 class Components:
@@ -120,7 +126,7 @@ class EscapeRoom:
     """Own scene, independent arm plant, interaction events and outcome metrics."""
     columns = ('time_s', 'x_m', 'y_m', 'yaw_rad', 'phase', 'action', 'q1_rad', 'q2_rad',
                'tip_x_m', 'tip_y_m', 'left_rad_s', 'right_rad_s', 'path_m', 'collisions',
-               'crate_moved', 'door_open', 'outcome')
+               'crate_moved', 'door_open', 'medkit_collected', 'outcome')
 
     def __init__(self, *, dt=1/240, duration=120, gui=False, components=None, policy_factory=None, world=None):
         if not math.isfinite(duration) or duration <= 0 or dt > 1/60:
@@ -133,6 +139,13 @@ class EscapeRoom:
             self.robot = activity.setup(self.world,display_arm=False)
             self.client = self.world.physics.client
             self.blocking_crate = self.world.preview_groups['crates'][:3]
+            self.button = self.world.preview_groups['switch'][-1]
+            self.medkit = self.world.preview_groups['medical_station']
+            self.carried_medkit = activity.add_medkit(self.world, Pose(x=50, z=-10),
+                scale=activity.MEDKIT_CARRY_SCALE, collision=False)
+            self.world.hidden_visual_bodies = set(self.carried_medkit)
+            self.world.dynamic_visual_bodies += (*self.blocking_crate, self.button,
+                                                 *self.medkit, *self.carried_medkit)
             self.door = self.world.add_box(Pose(x=sum(activity.EXIT_X)/2, y=3.59, z=.65),
                                            size=(1.5, .18, 1.3), color=activity.RED)
             self.components = components or Components()
@@ -148,6 +161,11 @@ class EscapeRoom:
             raise
         self.duration = duration
         self.crate_moved = self.door_open = self.crossed = False
+        self.medkit_collected = False
+        self._crate_push_start = None
+        self._crate_start_poses = ()
+        self._button_push_start = None
+        self._button_rest_pose = None
         self.base_arrived = False
         self.outcome = 'RUNNING'
         self.rows, self.events = [], []
@@ -177,15 +195,58 @@ class EscapeRoom:
         """Horizontal coordinates used by the mission's fixed-height interactions."""
         return self.tip_xyz[:2]
 
+    @property
+    def crate_moving(self):
+        return self._crate_push_start is not None
+
+    @property
+    def crate_push_progress(self):
+        if self.crate_moved:
+            return 1.0
+        if not self.crate_moving:
+            return 0.0
+        return min(1.0, max(0.0, (self.sim.time - self._crate_push_start) / CRATE_PUSH_DURATION))
+
+    @property
+    def crate_position(self):
+        position, _ = bullet.getBasePositionAndOrientation(self.blocking_crate[0],
+                                                          physicsClientId=self.client)
+        return position[:2]
+
+    @property
+    def button_moving(self):
+        return self._button_push_start is not None
+
+    @property
+    def button_position(self):
+        position, _ = bullet.getBasePositionAndOrientation(self.button, physicsClientId=self.client)
+        return position
+
+    @property
+    def medkit_position(self):
+        body = self.carried_medkit[0] if self.medkit_collected else self.medkit[0]
+        return bullet.getBasePositionAndOrientation(body, physicsClientId=self.client)[0]
+
+    @property
+    def bonus_points(self):
+        return activity.MEDKIT_BONUS_POINTS if self.medkit_collected and self.outcome == 'DONE' else 0
+
     def _command(self, robot, time, dt):
         pose = robot.pose()
         outside = (self.crossed and pose.y >= 3.5+BASE_RADIUS
                    and 2.35+BASE_RADIUS <= pose.x <= 3.85-BASE_RADIUS)
-        obs = Observation(time, pose, self.base_arrived, self.crate_moved, self.door_open, outside)
+        obs = Observation(time, pose, self.base_arrived, self.crate_moved, self.door_open,
+                          outside, self.medkit_collected)
         self.request = self.policy.command(obs)
         if not isinstance(self.request, mission.MissionCommand):
             raise ValueError('command must return MissionCommand.')
         action = self.request.action
+        if action not in ('NAVIGATE', 'REACH', 'STOP'):
+            raise ValueError('Choose NAVIGATE, REACH or STOP.')
+        if self.crate_moving or self.button_moving:
+            robot.set_velocity()
+            self.base_arrived = False
+            return
         if action == 'NAVIGATE':
             wheels = self.components.navigate(obs.pose, self.request.goal, self.sensors.lidar)
             if np.max(np.abs(wheels)) > WHEEL_LIMIT + 1e-9:
@@ -199,13 +260,12 @@ class EscapeRoom:
             self.base_arrived = False
             if action == 'REACH':
                 self._arm_step(obs.pose, dt)
-        else:
-            raise ValueError('Choose NAVIGATE, REACH or STOP.')
 
     def _arm_step(self, pose, dt):
-        if self.request.target not in ('crate', 'switch'):
-            raise ValueError('REACH target must be crate or switch.')
-        target = np.array([*(CRATE if self.request.target == 'crate' else SWITCH), HEIGHT])
+        targets = dict(crate=CRATE, switch=SWITCH, medkit=MEDKIT)
+        if self.request.target not in targets:
+            raise ValueError('REACH target must be crate, switch or medkit.')
+        target = np.array([*targets[self.request.target], HEIGHT])
         model = self.components
         model.calls['arm.forward'] += 1
         prediction = finite_vector(model.arm.forward(self.q), 2, 'Arm endpoint')
@@ -235,29 +295,98 @@ class EscapeRoom:
             self.q = candidate
 
     def _interactions(self):
+        if self.crate_moving or self.button_moving:
+            return
         target = self.request.target if self.request.action == 'REACH' else None
         expected = 'switch' if self.crate_moved else 'crate'
         linear, angular = self.robot.measured_velocity()
         stationary = math.hypot(*linear[:2]) <= .01 and abs(angular[2]) <= .02
-        valid = (target == expected and not self.door_open and stationary and
-                 np.linalg.norm(self.tip - (CRATE if expected == 'crate' else SWITCH)) <= TIP_TOLERANCE)
+        medkit_request = target == 'medkit'
+        if medkit_request:
+            available, point = not self.medkit_collected, MEDKIT
+        else:
+            available = target == expected and not self.door_open
+            point = CRATE if expected == 'crate' else SWITCH
+        valid = (available and stationary and
+                 np.linalg.norm(self.tip_xyz - (*point, HEIGHT)) <= TIP_TOLERANCE)
         self.hold = self.hold + self.sim.dt if valid and target == self.last_interaction else (self.sim.dt if valid else 0)
         self.last_interaction = target
         if self.hold + 1e-12 < HOLD_TIME:
             return
+        if medkit_request:
+            self.medkit_collected = True
+            self.world.hidden_visual_bodies.update(self.medkit)
+            self.world.hidden_visual_bodies.difference_update(self.carried_medkit)
+            for body in self.medkit:
+                bullet.resetBasePositionAndOrientation(body, (50, 0, -10), (0, 0, 0, 1),
+                                                       physicsClientId=self.client)
+            self._update_carried_medkit()
+            self.events.append(dict(time_s=self.sim.time, event='MEDKIT_COLLECTED',
+                                    tip_x_m=float(self.tip[0]), tip_y_m=float(self.tip[1])))
+            self.sensors.capture(self.sim.time)
+            self.hold = 0
+            self.last_interaction = None
+            return
         if expected == 'crate':
-            for body in self.blocking_crate:
-                self._translate(body, (DEPOSIT[0]-CRATE[0], DEPOSIT[1]-CRATE[1], 0))
-            self.crate_moved = True
-            event = 'CRATE_MOVED'
-        else:
-            self._translate(self.door, (0,0,2))
-            self.door_open = True
-            event = 'SWITCH_ACTIVATED'
-        self.events.append(dict(time_s=self.sim.time, event=event, tip_x_m=float(self.tip[0]), tip_y_m=float(self.tip[1])))
+            self._crate_start_poses = tuple(bullet.getBasePositionAndOrientation(body,
+                physicsClientId=self.client) for body in self.blocking_crate)
+            self._crate_push_start = self.sim.time
+            self.hold = 0
+            self.last_interaction = None
+            return
+        self._button_rest_pose = bullet.getBasePositionAndOrientation(self.button,
+                                                                     physicsClientId=self.client)
+        self._button_push_start = self.sim.time
         self.hold = 0
-        # Keep ray geometry and visuals consistent immediately after an event.
-        self.sensors.capture(self.sim.time)
+        self.last_interaction = None
+
+    def _advance_crate(self):
+        if not self.crate_moving:
+            return
+        finished = self.sim.time - self._crate_push_start + 1e-12 >= CRATE_PUSH_DURATION
+        progress = 1.0 if finished else self.crate_push_progress
+        eased = progress * progress * (3 - 2 * progress)
+        delta = eased * np.array([DEPOSIT[0] - CRATE[0], DEPOSIT[1] - CRATE[1], 0])
+        for body, (position, orientation) in zip(self.blocking_crate, self._crate_start_poses):
+            bullet.resetBasePositionAndOrientation(body, np.asarray(position) + delta,
+                orientation, physicsClientId=self.client)
+        if finished:
+            self._crate_push_start = None
+            self.crate_moved = True
+            self.events.append(dict(time_s=self.sim.time, event='CRATE_MOVED',
+                                    tip_x_m=float(self.tip[0]), tip_y_m=float(self.tip[1])))
+            self.sensors.capture(self.sim.time)
+
+    def _advance_button(self):
+        if not self.button_moving:
+            return
+        elapsed = self.sim.time - self._button_push_start
+        finished = elapsed + 1e-12 >= BUTTON_PUSH_DURATION
+        progress = 1.0 if finished else min(1.0, elapsed / BUTTON_PUSH_DURATION)
+        depth = 0.0 if finished else BUTTON_TRAVEL * math.sin(math.pi * progress) ** 2
+        position, orientation = self._button_rest_pose
+        bullet.resetBasePositionAndOrientation(self.button, np.asarray(position) + (0, depth, 0),
+                                               orientation, physicsClientId=self.client)
+        if not self.door_open and elapsed + 1e-12 >= BUTTON_PUSH_DURATION / 2:
+            self._translate(self.door, (0, 0, 2))
+            self.door_open = True
+            self.events.append(dict(time_s=self.sim.time, event='SWITCH_ACTIVATED',
+                                    tip_x_m=float(self.tip[0]), tip_y_m=float(self.tip[1])))
+            self.sensors.capture(self.sim.time)
+        if finished:
+            self._button_push_start = None
+
+    def _update_carried_medkit(self):
+        if not self.medkit_collected:
+            return
+        # Rigid attachment: world -> mobile base -> rear carrier -> kit parts.
+        T_w_k = self.robot.pose().matrix() @ activity.MEDKIT_CARRY_POSE.matrix()
+        orientation = matrix_to_quaternion(T_w_k[:3, :3])
+        for body, (center, _, _) in zip(self.carried_medkit,
+                                        activity.medkit_parts(activity.MEDKIT_CARRY_SCALE)):
+            position = T_w_k[:3, :3] @ center + T_w_k[:3, 3]
+            bullet.resetBasePositionAndOrientation(body, position, orientation,
+                                                   physicsClientId=self.client)
 
     def step(self):
         if self.outcome != 'RUNNING':
@@ -266,7 +395,10 @@ class EscapeRoom:
             self.sim.step()
             pose = self.robot.pose()
             self.path += math.hypot(pose.x-self.last_pose.x, pose.y-self.last_pose.y)
+            self._advance_crate()
+            self._advance_button()
             self._interactions()
+            self._update_carried_medkit()
             contacts = {self.body_groups[c[2]] for c in bullet.getContactPoints(
                 bodyA=self.robot.body_id, physicsClientId=self.client) if c[2] in self.body_groups}
             self.collisions += len(contacts-self.contacts)
@@ -289,7 +421,8 @@ class EscapeRoom:
             self.last_pose = pose
             self.rows.append((self.sim.time, pose.x, pose.y, pose.yaw, self.policy.phase, self.request.action,
                               *self.q, *self.tip, *self.robot.wheel_velocities, self.path, self.collisions,
-                              int(self.crate_moved), int(self.door_open), self.outcome))
+                              int(self.crate_moved), int(self.door_open),
+                              int(self.medkit_collected), self.outcome))
             if self.world.physics.gui:
                 self._draw_arm()
         except Exception:
@@ -311,7 +444,11 @@ class EscapeRoom:
     def result(self):
         return dict(outcome=self.outcome, time_s=self.sim.time, path_m=self.path, collisions=self.collisions,
                     crate_moved=self.crate_moved, door_open=self.door_open, dt=self.sim.dt,
+                    medkit_collected=self.medkit_collected,
+                    bonus_points=self.bonus_points,
                     duration_s=self.duration, limits=dict(wheel_rad_s=WHEEL_LIMIT, joint_rad_s=JOINT_LIMIT),
+                    crate_push_duration_s=CRATE_PUSH_DURATION,
+                    button_push_duration_s=BUTTON_PUSH_DURATION,
                     events=self.events, components=self.components.metadata())
 
     def export(self, directory):

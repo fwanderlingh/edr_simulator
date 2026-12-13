@@ -124,7 +124,10 @@ class BoxScene:
     def faces(self, camera, ground_paths=(), shadow_paths=()):
         faces = []
         exact_occlusion = getattr(self.world, "exact_occlusion", False)
+        hidden = getattr(self.world, "hidden_visual_bodies", ())
         for index, (body, local_vertices, sides, local_normals, offset, local_rotation, color) in enumerate(self.shapes):
+            if body in hidden:
+                continue
             position, orientation = bullet.getBasePositionAndOrientation(body, physicsClientId=self.world.physics.client)
             key = camera.key, position, orientation, exact_occlusion
             cached = self._cache.get(index)
@@ -209,16 +212,21 @@ class BoxScene:
         poses = tuple(bullet.getBasePositionAndOrientation(shape[0],
                       physicsClientId=self.world.physics.client) for shape in self.shapes)
         dynamic_bodies = getattr(self.world, "dynamic_visual_bodies", ())
+        hidden = getattr(self.world, "hidden_visual_bodies", ())
         dynamic_indices = {index for index, shape in enumerate(self.shapes)
-                           if shape[0] in dynamic_bodies}
+                           if shape[0] in dynamic_bodies and shape[0] not in hidden}
         static_poses = tuple((index, pose) for index, pose in enumerate(poses)
-                             if index not in dynamic_indices)
+                             if index not in dynamic_indices and self.shapes[index][0] not in hidden)
         dynamic_poses = tuple((index, poses[index]) for index in sorted(dynamic_indices))
-        if static_poses != self._surface_poses:
+        # Physics can renormalize fixed-body quaternions in their last bit.
+        # Ignore that noise in the cache key, retaining raw poses for geometry.
+        static_pose_key = tuple((index, tuple(round(value, 12) for part in pose for value in part))
+                                for index, pose in static_poses)
+        if static_pose_key != self._surface_poses:
             surfaces = [surface for index, pose in static_poses if index != 0
                         for surface in self.body_surfaces(index, pose)]
             self._surface_tree = SurfaceTree(surfaces) if surfaces else None
-            self._surface_poses = static_poses
+            self._surface_poses = static_pose_key
             self._static_projected.clear()
             self._ordered_view = None
         if dynamic_poses != self._dynamic_poses:
