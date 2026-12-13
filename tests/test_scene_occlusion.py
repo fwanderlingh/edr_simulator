@@ -99,14 +99,24 @@ def test_visibility_reference_includes_noncolliding_exit_markings():
     (0, -30), (45, -55), (90, -35), (135, -65),
     (180, -30), (225, -55), (270, -35), (315, -65),
 ])
-def test_escape_room_occlusion_matches_physics_from_all_sides(yaw, pitch):
+@pytest.mark.parametrize("moving", [False, True], ids=['initial', 'moving'])
+def test_escape_room_occlusion_matches_physics_from_all_sides(yaw, pitch, moving):
     session = ActivitySession("7")
     try:
         scene, camera = BoxScene(session.world), Camera()
         for name, value in session.world.preview_camera.items():
             setattr(camera, name, value)
         camera.yaw, camera.pitch = yaw, pitch
+        camera.prepare(720, 520)
+        scene.faces(camera)
+        room_tree = scene._surface_tree
+        if moving:
+            bullet.resetBasePositionAndOrientation(session.robot.body_id,
+                (.60, .80, session.robot.pose().z), bullet.getQuaternionFromEuler((0, 0, .9)),
+                physicsClientId=session.world.physics.client)
+            session.robot.after_step()
         compared, mismatches = visibility_mismatches(session, scene, camera)
+        assert scene._surface_tree is room_tree
         assert compared > 500
         assert not mismatches, f"Wrong occlusion at yaw={yaw}, pitch={pitch}: {mismatches[:8]}"
         # Orbiting reuses the geometry partition rather than rebuilding it.

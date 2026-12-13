@@ -17,6 +17,22 @@ def draw_arm(camera, chain):
     return app.canvas
 
 
+def test_long_trails_use_connected_paths_without_bridging_clipped_points():
+    camera = Camera()
+    camera.prepare(1000, 700)
+    forward, right = -camera.view[2, :3], camera.view[0, :3]
+    first = [camera.eye + 2 * forward + offset * right for offset in np.linspace(-.5, 0, 100)]
+    second = [camera.eye + 3 * forward + offset * right for offset in np.linspace(0, .5, 100)]
+    points = first + [camera.eye - forward] + second
+    app = SimulatorApp.__new__(SimulatorApp)
+    app.camera, app.canvas = camera, Mock()
+    app._polyline(points, '#b5660b')
+    calls = app.canvas.create_line.call_args_list
+    assert len(calls) == 2
+    for call, visible in zip(calls, (first, second)):
+        assert call.args == pytest.approx(np.asarray([camera.project(p) for p in visible]).ravel())
+
+
 @pytest.mark.parametrize("lesson,task", [
     ("5", "arm_forward"), ("6", "mobile_arm"), ("7", "escape_room_mission"),
 ])

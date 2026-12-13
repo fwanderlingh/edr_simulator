@@ -161,6 +161,8 @@ def setup(world, *, display_arm=True):
         box("markers", (x, y, .30), (.075, .075, .06), AMBER)
 
     robot = DifferentialDriveRobot(world, Pose(x=START[0], y=START[1], z=BASE_HEIGHT))
+    # Keep the room's visibility partition cached while the robot drives.
+    world.dynamic_visual_bodies = (robot.body_id, *robot.wheels)
     sx, sy = START
     if display_arm:
         plant = ReferencePlanarArm(*ARM_LINKS)

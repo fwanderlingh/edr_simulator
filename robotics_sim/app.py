@@ -1114,6 +1114,21 @@ class SimulatorApp:
             self.canvas.create_line(*a, *b, fill=color, width=width, dash=dash, arrow="last" if arrow else "none",
                                     arrowshape=(9, 11, 4), capstyle="round", tags="overlay")
 
+    def _polyline(self, points, color, *, width=3):
+        # One Canvas item per visible path, rather than one per short segment.
+        segments = [[]]
+        for point in points:
+            screen = self.camera.project(point)
+            if screen is None:
+                if segments[-1]:
+                    segments.append([])
+            else:
+                segments[-1].extend(screen)
+        for coordinates in segments:
+            if len(coordinates) >= 4:
+                self.canvas.create_line(*coordinates, fill=color, width=width,
+                                        capstyle="round", joinstyle="round", tags="overlay")
+
     def _draw_arm(self, chain, color):
         # Dimensions are in metres, like the base and the arm's ground shadow.
         for start, end in zip(chain, chain[1:]):
@@ -1153,8 +1168,7 @@ class SimulatorApp:
     def _draw_goal(self, position, label, color, *, heading=None, radius=0.1):
         circle = [(position[0] + radius * math.cos(a), position[1] + radius * math.sin(a), position[2])
                   for a in np.linspace(0, 2 * math.pi, 25)]
-        for start, end in zip(circle, circle[1:]):
-            self._line(start, end, color, width=2)
+        self._polyline(circle, color, width=2)
         if heading is not None:
             end = (position[0] + 0.35 * math.cos(heading), position[1] + 0.35 * math.sin(heading), position[2])
             self._line(position, end, color, arrow=True, width=2)
@@ -1193,8 +1207,7 @@ class SimulatorApp:
             samples=self.session.samples
             stride=max(1,len(samples)//200)
             trail=[(s[1],s[2],.02) for s in samples[::stride]]
-            for start,end in zip(trail,trail[1:]):
-                self._line(start,end,"#b5660b",width=2)
+            self._polyline(trail, "#b5660b", width=2)
         if self.session.controller is not None:
             controller = self.session.controller
             for index, (gx, gy, heading) in enumerate(controller.goals):
@@ -1212,8 +1225,7 @@ class SimulatorApp:
                     points = laboratory.traces[key]
                     stride = max(1, len(points) // 250)
                     simplified = points[::stride] + [points[-1]]
-                    for start, end in zip(simplified, simplified[1:]):
-                        self._line(start, end, color, width=2)
+                    self._polyline(simplified, color, width=2)
         if self.session.lesson in ("5", "6") or self.session.task == "escape_room_mission":
             for index, chain in enumerate(chains):
                 color = "#087f83" if index == 0 else "#8558ae"
@@ -1245,8 +1257,7 @@ class SimulatorApp:
             points = [(0, 0, 0.02)] + [(s[1], s[2], 0.02) for s in samples[::stride]]
             if samples:
                 points.append((samples[-1][1], samples[-1][2], 0.02))
-            for start, end in zip(points, points[1:]):
-                self._line(start, end, "#b5660b")
+            self._polyline(points, "#b5660b")
         if self.show_frames.get():
             robot_frame = self.session.robot.pose().matrix()
             self._frame(np.eye(4), "World", offset=(-70, 35))

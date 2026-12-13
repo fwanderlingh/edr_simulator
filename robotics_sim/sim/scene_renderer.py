@@ -4,6 +4,7 @@ Read visual shapes once per world and poses from PyBullet. Project only the
 handful of visible faces instead of rasterizing/copying millions of pixels.
 Compact lesson scenes use mean-depth ordering. Enclosed scene previews opt in
 to cached world-space BSP splitting, so long walls occlude props correctly.
+Continuously moving bodies are inserted into the fixed room partition.
 Complex meshes/transparency will need a different viewport backend.
 """
 
@@ -90,6 +91,10 @@ class BoxScene:
         self._grid_faces = []
         self._surface_tree = None
         self._surface_poses = None
+        self._dynamic_poses = None
+        self._dynamic_surfaces = []
+        self._static_projection_key = None
+        self._static_projected = {}
         self._ordered_view = None
         self._ordered_faces = []
         client = world.physics.client
@@ -172,42 +177,76 @@ class BoxScene:
             return [face for face in ordered if face.key[0] <= 0] + self.ordered_solids(camera)
         return ordered
 
+    def body_surfaces(self, index, pose):
+        _, local_vertices, sides, local_normals, offset, local_rotation, color = self.shapes[index]
+        position, orientation = pose
+        rotation = quaternion_to_matrix(orientation)
+        vertices = (local_vertices @ local_rotation.T + offset) @ rotation.T + position
+        normals = local_normals @ local_rotation.T @ rotation.T
+        surfaces = []
+        for side, ids in enumerate(sides):
+            normal = normals[side]
+            shade = .62 + .30 * max(0, np.dot(normal, self.light)) + .08 * max(0, normal[2])
+            rgb = np.clip(color * shade * 255, 0, 255).astype(int)
+            surfaces.append(Surface((index, side), vertices[list(ids)], normal,
+                                    "#%02x%02x%02x" % tuple(rgb)))
+        return surfaces
+
+    def project_surface(self, surface, camera):
+        if np.dot(surface.normal, camera.eye - surface.vertices[0]) <= 0:
+            return None
+        homogeneous = np.column_stack((surface.vertices, np.ones(len(surface.vertices))))
+        polygon = clip_polygon(homogeneous @ camera.transform.T)
+        if len(polygon) < 3:
+            return None
+        ndc = polygon[:, :2] / polygon[:, 3, None]
+        pixels = (ndc + (1, -1)) * (camera.width / 2, -camera.height / 2)
+        return Face(surface.key, tuple(pixels.ravel()), 0, surface.color,
+                    surface.color, .5)
+
     def ordered_solids(self, camera):
-        """Rebuild geometry only on pose changes; orbiting only reorders/projects."""
+        """Reuse the room partition and projections while inserting moving bodies."""
         poses = tuple(bullet.getBasePositionAndOrientation(shape[0],
                       physicsClientId=self.world.physics.client) for shape in self.shapes)
-        if poses != self._surface_poses:
-            surfaces = []
-            for index, (_, local_vertices, sides, local_normals, offset, local_rotation, color) in enumerate(self.shapes):
-                if index == 0:
-                    continue
-                position, orientation = poses[index]
-                rotation = quaternion_to_matrix(orientation)
-                vertices = (local_vertices @ local_rotation.T + offset) @ rotation.T + position
-                normals = local_normals @ local_rotation.T @ rotation.T
-                for side, ids in enumerate(sides):
-                    normal = normals[side]
-                    shade = .62 + .30 * max(0, np.dot(normal, self.light)) + .08 * max(0, normal[2])
-                    rgb = np.clip(color * shade * 255, 0, 255).astype(int)
-                    surfaces.append(Surface((index, side), vertices[list(ids)], normal,
-                                            "#%02x%02x%02x" % tuple(rgb)))
+        dynamic_bodies = getattr(self.world, "dynamic_visual_bodies", ())
+        dynamic_indices = {index for index, shape in enumerate(self.shapes)
+                           if shape[0] in dynamic_bodies}
+        static_poses = tuple((index, pose) for index, pose in enumerate(poses)
+                             if index not in dynamic_indices)
+        dynamic_poses = tuple((index, poses[index]) for index in sorted(dynamic_indices))
+        if static_poses != self._surface_poses:
+            surfaces = [surface for index, pose in static_poses if index != 0
+                        for surface in self.body_surfaces(index, pose)]
             self._surface_tree = SurfaceTree(surfaces) if surfaces else None
-            self._surface_poses = poses
+            self._surface_poses = static_poses
+            self._static_projected.clear()
             self._ordered_view = None
+        if dynamic_poses != self._dynamic_poses:
+            self._dynamic_surfaces = [surface for index, pose in dynamic_poses
+                                      for surface in self.body_surfaces(index, pose)]
+            self._dynamic_poses = dynamic_poses
+            self._ordered_view = None
+        if camera.key != self._static_projection_key:
+            self._static_projected.clear()
+            self._static_projection_key = camera.key
         if camera.key != self._ordered_view:
             projected = []
-            surfaces = self._surface_tree.ordered(camera.eye) if self._surface_tree else ()
+            tree = self._surface_tree
+            if tree is None and self._dynamic_surfaces:
+                tree = SurfaceTree(self._dynamic_surfaces)
+                surfaces = tree.ordered(camera.eye)
+            else:
+                surfaces = tree.ordered(camera.eye, self._dynamic_surfaces) if tree else ()
             for surface in surfaces:
-                if np.dot(surface.normal, camera.eye - surface.vertices[0]) <= 0:
-                    continue
-                homogeneous = np.column_stack((surface.vertices, np.ones(len(surface.vertices))))
-                polygon = clip_polygon(homogeneous @ camera.transform.T)
-                if len(polygon) < 3:
-                    continue
-                ndc = polygon[:, :2] / polygon[:, 3, None]
-                pixels = (ndc + (1, -1)) * (camera.width / 2, -camera.height / 2)
-                projected.append(Face(surface.key, tuple(pixels.ravel()), 0, surface.color,
-                                      surface.color, .5))
+                static = surface.key[0] not in dynamic_indices
+                if static and surface.key in self._static_projected:
+                    face = self._static_projected[surface.key]
+                else:
+                    face = self.project_surface(surface, camera)
+                    if static:
+                        self._static_projected[surface.key] = face
+                if face is not None:
+                    projected.append(face)
             # Matching fill/outline avoids artificial dark edges at BSP cuts.
             self._ordered_faces = projected
             self._ordered_view = camera.key

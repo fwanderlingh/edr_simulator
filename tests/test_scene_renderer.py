@@ -1,9 +1,50 @@
 import numpy as np
+import pybullet as bullet
 import pytest
 
 from robotics_sim.session import ActivitySession
 from robotics_sim.sim.camera import Camera
 from robotics_sim.sim.scene_renderer import BoxScene, clip_polygon
+
+
+def test_moving_robot_reuses_room_partition_and_projected_faces():
+    session = ActivitySession('7')
+    try:
+        camera = Camera()
+        for key, value in session.world.preview_camera.items():
+            setattr(camera, key, value)
+        camera.prepare(1000, 700)
+        scene = BoxScene(session.world)
+        first = scene.faces(camera)
+        tree = scene._surface_tree
+        static = {face.key: face for face in first if face.key[0] > 0
+                  and scene.shapes[face.key[0]][0] not in session.world.dynamic_visual_bodies}
+        moving = {face.key: face.coordinates for face in first if face.key[0] > 0
+                  and scene.shapes[face.key[0]][0] == session.robot.body_id}
+        pose = session.robot.pose()
+        bullet.resetBasePositionAndOrientation(session.robot.body_id,
+            (pose.x + .5, pose.y + .2, pose.z), bullet.getQuaternionFromEuler((0, 0, .4)),
+            physicsClientId=session.world.physics.client)
+        session.robot.after_step()
+        second = scene.faces(camera)
+        assert scene._surface_tree is tree
+        assert static and all(face is static[face.key] for face in second if face.key in static)
+        assert moving != {face.key: face.coordinates for face in second if face.key[0] > 0
+                          and scene.shapes[face.key[0]][0] == session.robot.body_id}
+
+        # A mission event moving an otherwise fixed prop must invalidate the room.
+        crate = session.world.preview_groups['crates'][0]
+        position, orientation = bullet.getBasePositionAndOrientation(crate,
+            physicsClientId=session.world.physics.client)
+        bullet.resetBasePositionAndOrientation(crate, np.asarray(position) + (-1, 0, 0),
+            orientation, physicsClientId=session.world.physics.client)
+        scene.faces(camera)
+        assert scene._surface_tree is not tree
+        updated_tree = scene._surface_tree
+        scene.faces(camera)
+        assert scene._surface_tree is updated_tree
+    finally:
+        session.close()
 
 
 @pytest.mark.solution
