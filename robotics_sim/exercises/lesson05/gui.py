@@ -13,6 +13,7 @@ from . import control, kinematics
 from .control import StudentArmController
 from .kinematics import StudentPlanarArm
 from robotics_sim.sim.references.planar_arm import ReferenceArmController, ReferencePlanarArm
+from robotics_sim.geometry.transforms import transform_point
 
 
 def finite_vector(value, size, name):
@@ -100,9 +101,11 @@ class ArmActivity:
     def chain(self, q):
         """Independent plant geometry, never the student's forward result."""
         q1, _ = q
-        return np.array([(0.0, 0.0, self.height),
-                         (self.plant.l1 * math.cos(q1), self.plant.l1 * math.sin(q1), self.height),
-                         (*self.plant.forward(q), self.height)])
+        local = (np.zeros(3),
+                 self.plant.l1 * np.array([math.cos(q1), math.sin(q1), 0]),
+                 self.plant.forward_pose(q)[:3, 3])
+        T_w_0 = self.robot.pose().matrix()
+        return np.array([transform_point(T_w_0, point) for point in local])
 
     @property
     def points(self):
@@ -157,8 +160,13 @@ class ArmActivity:
 
     def _forward(self):
         prediction = finite_vector(self.model.forward(self.q), 2, "Forward endpoint")
-        self.predictions = ((*prediction, self.height),)
-        self.model_error = float(np.linalg.norm(prediction - self.plant.forward(self.q)))
+        T_0_e = np.asarray(self.model.forward_pose(self.q), dtype=float)
+        if T_0_e.shape != (4, 4) or not np.all(np.isfinite(T_0_e)):
+            raise ValueError('Arm pose must be a finite 4 x 4 homogeneous matrix.')
+        T_w_e = self.robot.pose().matrix() @ T_0_e
+        self.predictions = (tuple(T_w_e[:3, 3]),)
+        self.model_error = max(float(np.linalg.norm(T_w_e[:3, 3] - self.points[-1])),
+                               float(np.linalg.norm(prediction - T_0_e[:2, 3])))
         self.outcome = "OK" if self.model_error <= 1e-6 else "CHECK"
 
     def _control(self, dt):

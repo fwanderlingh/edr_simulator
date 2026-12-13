@@ -78,7 +78,8 @@ class Components:
 
     def base_goal(self, pose, target, reach=0.78):
         self.calls['choose_base_goal'] += 1
-        return tuple(finite_vector(self.geometry.choose_base_goal(pose, target, MOUNT, reach), 3, 'Base goal'))
+        spatial_target = np.array([*target, HEIGHT])
+        return tuple(finite_vector(self.geometry.choose_base_goal(pose, spatial_target, MOUNT, reach), 3, 'Base goal'))
 
     def navigate(self, pose, goal, lidar):
         goal = tuple(finite_vector(goal, 3, 'Navigation goal'))
@@ -168,8 +169,13 @@ class EscapeRoom:
         bullet.resetBasePositionAndOrientation(body, np.asarray(position) + delta, orientation, physicsClientId=self.client)
 
     @property
+    def tip_xyz(self):
+        return self.truth.world_tip(self.robot.pose(), self.plant.forward_pose(self.q)[:3, 3], MOUNT)
+
+    @property
     def tip(self):
-        return self.truth.world_tip(self.robot.pose(), self.plant.forward(self.q), MOUNT)
+        """Horizontal coordinates used by the mission's fixed-height interactions."""
+        return self.tip_xyz[:2]
 
     def _command(self, robot, time, dt):
         pose = robot.pose()
@@ -199,25 +205,27 @@ class EscapeRoom:
     def _arm_step(self, pose, dt):
         if self.request.target not in ('crate', 'switch'):
             raise ValueError('REACH target must be crate or switch.')
-        target = np.asarray(CRATE if self.request.target == 'crate' else SWITCH)
+        target = np.array([*(CRATE if self.request.target == 'crate' else SWITCH), HEIGHT])
         model = self.components
         model.calls['arm.forward'] += 1
         prediction = finite_vector(model.arm.forward(self.q), 2, 'Arm endpoint')
+        spatial_prediction = model.arm.forward_pose(self.q)[:3, 3]
         model.calls['world_tip'] += 1
-        world_prediction = finite_vector(model.geometry.world_tip(pose, prediction, MOUNT), 2, 'World endpoint')
+        world_prediction = finite_vector(model.geometry.world_tip(pose, spatial_prediction, MOUNT), 3, 'World endpoint')
         model.calls['target_in_arm'] += 1
-        local = finite_vector(model.geometry.target_in_arm(pose, target, MOUNT), 2, 'Arm target')
-        if (np.linalg.norm(world_prediction - self.tip) > 1e-6 or
+        local = finite_vector(model.geometry.target_in_arm(pose, target, MOUNT), 3, 'Arm target')
+        if (np.linalg.norm(world_prediction - self.tip_xyz) > 1e-6 or
+                np.linalg.norm(prediction - spatial_prediction[:2]) > 1e-6 or
                 np.linalg.norm(local - self.truth.target_in_arm(pose, target, MOUNT)) > 1e-6):
             self.outcome = 'CHECK'
             return
-        if not 0 <= np.linalg.norm(local) <= 1.0:
+        if abs(local[2]) > 1e-6 or not 0 <= np.linalg.norm(local[:2]) <= 1.0:
             self.outcome = 'UNREACHABLE'
             return
-        if np.linalg.norm(self.tip - target) <= TIP_TOLERANCE:
+        if np.linalg.norm(self.tip_xyz - target) <= TIP_TOLERANCE:
             return
         model.calls['joint_velocities'] += 1
-        dq = finite_vector(model.arm_control.joint_velocities(self.q, local), 2, 'Joint speeds')
+        dq = finite_vector(model.arm_control.joint_velocities(self.q, local[:2]), 2, 'Joint speeds')
         candidate = self.q + dt*dq
         if np.max(np.abs(dq)) > JOINT_LIMIT + 1e-9:
             self.outcome = 'JOINT_SPEED_LIMIT'

@@ -69,7 +69,7 @@ def test_preview_uses_the_actual_mission_arm_geometry():
         for yaw in (0., .8, -1.2):
             for session in (preview, mission):
                 bullet.resetBasePositionAndOrientation(session.robot.body_id,
-                    (-3.2, -2.25, .17), bullet.getQuaternionFromEuler((0, 0, yaw)),
+                    (-3.2, -2.25, activity.BASE_HEIGHT), bullet.getQuaternionFromEuler((0, 0, yaw)),
                     physicsClientId=session.world.physics.client)
             points = preview.world.preview_arm_points()
             np.testing.assert_allclose(points, mission.laboratory.points)
@@ -90,7 +90,7 @@ def test_preview_uses_the_actual_mission_arm_geometry():
 def test_perimeter_stops_a_real_physics_body(x, y, vx, vy, axis, sign, limit):
     session = ActivitySession("7", dt=.01)
     try:
-        probe = Robot(session.world, Pose(x=x, y=y, z=.17))
+        probe = Robot(session.world, Pose(x=x, y=y, z=activity.BASE_HEIGHT))
         probe.set_velocity(vx=vx, vy=vy)
         for _ in range(200):
             probe.apply_command()
@@ -104,12 +104,14 @@ def test_perimeter_stops_a_real_physics_body(x, y, vx, vy, axis, sign, limit):
 def test_exit_has_physical_clearance_below_the_parked_door():
     session = ActivitySession("7", dt=.01)
     try:
-        probe = Robot(session.world, Pose(x=sum(activity.EXIT_X) / 2, y=3.0, z=.17))
+        probe = Robot(session.world, Pose(x=sum(activity.EXIT_X) / 2, y=3.0, z=activity.BASE_HEIGHT))
         probe.set_velocity(vy=.4)
         for _ in range(200):
             probe.apply_command()
             session.world.physics.step()
         assert probe.pose().y > activity.HALF_DEPTH + .25
+        assert probe.pose().z == pytest.approx(activity.BASE_HEIGHT, abs=1e-6)
+        assert abs(probe.pose().roll) < 1e-6 and abs(probe.pose().pitch) < 1e-6
     finally:
         session.close()
 

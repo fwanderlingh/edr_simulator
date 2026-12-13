@@ -8,9 +8,12 @@ There are no triggers, door logic, grasping, waypoints or autonomous actions.
 
 import math
 import numpy as np
+import pybullet as bullet
 
 from robotics_sim import DifferentialDriveRobot, Pose
 from robotics_sim.sim.references.planar_arm import ReferencePlanarArm
+from robotics_sim.sim.references.mobile_geometry import arm_mount_pose
+from robotics_sim.geometry.transforms import transform_point
 
 
 # Inner room faces; the north wall has exactly one opening.
@@ -20,8 +23,9 @@ WALL_THICKNESS = 0.18
 WALL_HEIGHT = 0.72
 EXIT_X = (2.35, 3.85)
 START = (-3.2, -2.25)
-ARM_MOUNT = np.array([0.15, 0.0])
+BASE_HEIGHT = 0.15  # O_b height above ground, as in Lesson 6 [m]
 ARM_HEIGHT = 0.35
+ARM_MOUNT = np.array([0.15, 0.0, ARM_HEIGHT - BASE_HEIGHT])
 ARM_LINKS = (0.5, 0.5)
 ARM_INITIAL = (0.2, 0.5)
 CRATE_TARGET = (1.08, 2.12)
@@ -41,11 +45,10 @@ RED = (0.85, 0.22, 0.20, 1)
 
 def arm_points(pose, q, plant):
     """Independent plant geometry shared by preview, mission and desktop drawing."""
-    elbow = plant.l1 * np.array([math.cos(q[0]), math.sin(q[0])])
-    local = np.array([np.zeros(2), elbow, plant.forward(q)]) + ARM_MOUNT
-    c, s = math.cos(pose.yaw), math.sin(pose.yaw)
-    xy = local @ np.array([[c, s], [-s, c]]) + (pose.x, pose.y)
-    return np.column_stack((xy, np.full(3, ARM_HEIGHT)))
+    elbow = plant.l1 * np.array([math.cos(q[0]), math.sin(q[0]), 0])
+    local = (np.zeros(3), elbow, plant.forward_pose(q)[:3, 3])
+    T_w_m = pose.matrix() @ arm_mount_pose(ARM_MOUNT)
+    return np.array([transform_point(T_w_m, point) for point in local])
 
 
 def setup(world, *, display_arm=True):
@@ -57,6 +60,15 @@ def setup(world, *, display_arm=True):
         body = world.add_box(Pose(*center, yaw=yaw, pitch=pitch), size=size, color=color)
         groups.setdefault(group, []).append(body)
         return body
+
+    def floor_marking(center, size, color):
+        # Painted exit markings have no physical step above the ground plane.
+        client = world.physics.client
+        visual = bullet.createVisualShape(bullet.GEOM_BOX,
+            halfExtents=np.asarray(size) / 2, rgbaColor=color, physicsClientId=client)
+        body = bullet.createMultiBody(baseMass=0, baseCollisionShapeIndex=-1,
+            baseVisualShapeIndex=visual, basePosition=center, physicsClientId=client)
+        groups.setdefault("exit", []).append(body)
 
     def wall(center, size):
         box("perimeter", center, size, WALL)
@@ -83,9 +95,9 @@ def setup(world, *, display_arm=True):
     box("exit", (exit_center, h + t / 2, 1.68), (1.78, .28, .18), DARK)
     box("exit", (exit_center, h + t / 2, 1.45), (1.5, .13, .25), LIGHT)
     box("exit", (exit_center, h - .065, 1.69), (.6, .025, .10), GREEN)
-    box("exit", (exit_center, h + .64, .004), (1.48, 1.12, .008), GREEN)
+    floor_marking((exit_center, h + .64, .004), (1.48, 1.12, .008), GREEN)
     for y in (h + .3, h + .6, h + .9):
-        box("exit", (exit_center, y, .010), (.72, .045, .004), LIGHT)
+        floor_marking((exit_center, y, .010), (.72, .045, .004), LIGHT)
 
     # Raised control corner with steps and simple guard rails, like the reference.
     box("control_deck", (-3.0, 2.35, .12), (2.35, 1.35, .24), DARK)
@@ -148,7 +160,7 @@ def setup(world, *, display_arm=True):
         box("markers", (x, y, .23), (.12, .12, .08), LIGHT)
         box("markers", (x, y, .30), (.075, .075, .06), AMBER)
 
-    robot = DifferentialDriveRobot(world, Pose(x=START[0], y=START[1], z=.17))
+    robot = DifferentialDriveRobot(world, Pose(x=START[0], y=START[1], z=BASE_HEIGHT))
     sx, sy = START
     if display_arm:
         plant = ReferencePlanarArm(*ARM_LINKS)

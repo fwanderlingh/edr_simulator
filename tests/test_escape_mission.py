@@ -9,6 +9,7 @@ import pytest
 from robotics_sim import Pose
 from robotics_sim.exercises.lesson03 import control
 from robotics_sim.exercises.lesson04 import avoidance
+from robotics_sim.exercises.lesson07 import activity
 from robotics_sim.exercises.lesson07.mission import MissionCommand
 from robotics_sim.robots.differential_drive import ReferenceDifferentialDrive
 from robotics_sim.sim.escape_room import Components, EscapeRoom, CRATE, SWITCH, DEPOSIT, HOLD_TIME
@@ -112,7 +113,7 @@ def test_all_navigation_methods_are_the_saved_student_methods(monkeypatch):
 def position_tip(room, target):
     room.q = np.array([0.,math.pi/2])
     bullet.resetBasePositionAndOrientation(room.robot.body_id,
-        (target[0]-.65,target[1]-.5,.17),(0,0,0,1),physicsClientId=room.client)
+        (target[0]-.65,target[1]-.5,activity.BASE_HEIGHT),(0,0,0,1),physicsClientId=room.client)
     room.last_pose = room.robot.pose()
 
 

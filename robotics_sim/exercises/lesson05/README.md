@@ -26,7 +26,11 @@ initialization; complete the exercise methods in their respective files.
 1. Solve the guided forward-kinematics exercise in the notes. Compose the
    homogeneous transforms, then read position and orientation from the result.
    `q2` is relative to link 1.
-2. Complete `StudentPlanarArm.forward` in [kinematics.py](kinematics.py). Choose
+2. Complete `StudentPlanarArm.forward_pose` in [kinematics.py](kinematics.py)
+   by composing two **4 x 4** spatial transforms. The links move in local `z = 0`,
+   but their poses retain all three spatial axes. `forward_pose(q)[:3, 3]` is the
+   3D endpoint; `forward(q)` selects `forward_pose(q)[:2, 3]` for the two-coordinate
+   control task. Complete `forward` with that selection. Choose
    **Forward kinematics: endpoint** and press **Step**. The teal arm follows an
    independent plant; the purple endpoint is your prediction. The result is
    `OK` or `CHECK`, with the numerical error in the measurements panel.

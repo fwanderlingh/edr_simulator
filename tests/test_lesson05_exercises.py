@@ -11,6 +11,19 @@ from robotics_sim.session import ActivitySession
 from robotics_sim.sim.references.planar_arm import ReferenceArmController, ReferencePlanarArm
 
 
+@pytest.mark.parametrize("q", [(0, 0), (0, np.pi/2), (.4, -.6)])
+def test_spatial_arm_pose_has_full_rotation_and_translation(q):
+    model = ReferencePlanarArm(l1=.7, l2=.4)
+    T = model.forward_pose(q)
+    angle = sum(q)
+    c, s = np.cos(angle), np.sin(angle)
+    assert T.shape == (4, 4)
+    np.testing.assert_allclose(T[:3, :3], [[c, -s, 0], [s, c, 0], [0, 0, 1]], atol=1e-12)
+    np.testing.assert_allclose(T[:3, 3], [.7*np.cos(q[0])+.4*c, .7*np.sin(q[0])+.4*s, 0], atol=1e-12)
+    np.testing.assert_allclose(T[3], [0, 0, 0, 1])
+    np.testing.assert_allclose(model.forward(q), T[:2, 3])
+
+
 @pytest.mark.parametrize("J", [
     [[2, 1], [1, 3]],
     [[1, 2], [2, 4]],

@@ -14,14 +14,37 @@ from robotics_sim.sim.references.mobile_geometry import ReferenceMobileGeometry
 
 def test_rotated_mount_and_target_have_known_coordinates():
     model = ReferenceMobileGeometry()
-    pose = Pose(x=1, y=2, yaw=math.pi / 2)
-    assert np.allclose(model.world_tip(pose, np.array([.5, .2]), np.array([.15, 0])), [.8, 2.65])
-    assert np.allclose(model.target_in_arm(pose, np.array([.8, 2.65]), np.array([.15, 0])), [.5, .2])
+    pose = Pose(x=1, y=2, z=.15, yaw=math.pi / 2)
+    assert np.allclose(model.world_tip(pose, np.array([.5, .2, 0]), np.array([.15, 0, .2])), [.8, 2.65, .35])
+    assert np.allclose(model.target_in_arm(pose, np.array([.8, 2.65, .35]), np.array([.15, 0, .2])), [.5, .2, 0])
+
+
+def test_spatial_composition_keeps_height_and_tilt():
+    model = ReferenceMobileGeometry()
+    pose = Pose(x=1, y=2, z=.4, roll=math.pi / 2)
+    mount = np.array([.15, 0, .2])
+    local = np.array([.5, .2, .1])
+    # A 90-degree roll maps (x, y, z) to (x, -z, y).
+    world = model.world_tip(pose, local, mount)
+    np.testing.assert_allclose(world, [1.65, 1.7, .6], atol=1e-12)
+    np.testing.assert_allclose(model.target_in_arm(pose, world, mount), local, atol=1e-12)
+
+
+def test_target_above_arm_plane_is_unreachable(monkeypatch):
+    monkeypatch.setattr(coordination, "TARGET", (2, 1, .6))
+    session = ActivitySession("6", exercise_model="reference")
+    try:
+        session.step(single=True)
+        assert session.outcome == "UNREACHABLE"
+        assert session.laboratory.residual > .25
+        assert session.robot.wheel_velocities == (0, 0)
+    finally:
+        session.close()
 
 
 @pytest.mark.parametrize("start,target,mount", [
-    ((0, 0, 0), (2, 1), (.15, 0)),
-    ((0, 0, math.pi / 2), (-1.5, -.5), (.1, .1)),
+    ((0, 0, 0), (2, 1, .35), (.15, 0, .2)),
+    ((0, 0, math.pi / 2), (-1.5, -.5, .35), (.1, .1, .2)),
 ])
 def test_reference_positions_base_then_reaches_without_moving_base(monkeypatch, tmp_path, start, target, mount):
     monkeypatch.setattr(coordination, "START", start)
@@ -48,7 +71,9 @@ def test_reference_positions_base_then_reaches_without_moving_base(monkeypatch, 
         assert all(ok for _, ok in ExerciseChecks(session).evaluate())
         session.export_csv(tmp_path / "mobile.csv")
         assert all(len(row) == len(session.columns) for row in session.samples)
-        assert "reach_m" in (tmp_path / "mobile.csv").read_text()
+        csv_text = (tmp_path / "mobile.csv").read_text()
+        assert all(column in csv_text for column in ("reach_m", "tip_z_m", "target_z_m"))
+        np.testing.assert_allclose(lab.points[:, 2], .35, atol=1e-10)
         from robotics_sim.experiment_data import capture_experiment
         from robotics_sim.experiment_plots import create_experiment_figure
         figure = create_experiment_figure(capture_experiment(session))
@@ -95,6 +120,7 @@ def test_student_mode_calls_completed_pose_arm_and_geometry_methods(monkeypatch)
     for cls,method,implementation in (
         (StudentPoseController,'wheel_command',ReferencePoseController.wheel_command),
         (StudentPlanarArm,'forward',ReferencePlanarArm.forward),
+        (StudentPlanarArm,'forward_pose',ReferencePlanarArm.forward_pose),
         (StudentPlanarArm,'jacobian',ReferencePlanarArm.jacobian),
         (StudentArmController,'joint_velocities',ReferenceArmController.joint_velocities),
         *((coordination.StudentMobileGeometry,name,getattr(ReferenceMobileGeometry,name))
@@ -120,7 +146,8 @@ def test_incorrect_student_frame_cannot_report_success(monkeypatch):
     from robotics_sim.exercises.lesson05.kinematics import StudentPlanarArm
     from robotics_sim.sim.references.planar_arm import ReferencePlanarArm
     monkeypatch.setattr(StudentPlanarArm, 'forward', ReferencePlanarArm.forward)
-    monkeypatch.setattr(coordination.StudentMobileGeometry, "world_tip", lambda *args: np.zeros(2))
+    monkeypatch.setattr(StudentPlanarArm, 'forward_pose', ReferencePlanarArm.forward_pose)
+    monkeypatch.setattr(coordination.StudentMobileGeometry, "world_tip", lambda *args: np.zeros(3))
     monkeypatch.setattr(coordination.StudentMobileGeometry, "target_in_arm", ReferenceMobileGeometry.target_in_arm)
     session = ActivitySession("6", exercise_model="student")
     try:

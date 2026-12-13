@@ -7,10 +7,18 @@ from robotics_sim.exercises.lesson05._runtime import ArmController, PlanarArm, p
 
 
 class ReferencePlanarArm(PlanarArm):
+    def forward_pose(self, q):
+        """Compose spatial link poses; both joint axes are the local z axis."""
+        transforms = []
+        for angle, length in zip(q, (self.l1, self.l2)):
+            c, s = math.cos(angle), math.sin(angle)
+            transforms.append(np.array([[c, -s, 0, length*c],
+                                         [s, c, 0, length*s],
+                                         [0, 0, 1, 0], [0, 0, 0, 1]]))
+        return transforms[0] @ transforms[1]
+
     def forward(self, q):
-        q1, q2 = q
-        return np.array([self.l1*math.cos(q1) + self.l2*math.cos(q1+q2),
-                         self.l1*math.sin(q1) + self.l2*math.sin(q1+q2)])
+        return self.forward_pose(q)[:2, 3].copy()
 
     def jacobian(self, q):
         q1, q2 = q

@@ -15,9 +15,16 @@ DEFAULT_TARGET = (0.5, 0.5)     # default endpoint target (x, y) [m]; editable i
 
 
 class StudentPlanarArm(PlanarArm):
+    def forward_pose(self, q):
+        """Return the 4 x 4 end-effector pose in the arm frame (local z = 0)."""
+        # TODO: compose the two spatial homogeneous link transforms.
+        raise NotImplementedError(
+            "Complete StudentPlanarArm.forward_pose in exercises/lesson05/kinematics.py"
+        )
+
     def forward(self, q):
-        """Return a 2-element endpoint array; q2 is relative to link 1."""
-        # TODO: compose the two planar link vectors.
+        """Return the two controlled coordinates, selected from the spatial pose."""
+        # TODO: select x/y from the translation column of forward_pose(q).
         # TODO: implement the behavior described above.
         raise NotImplementedError(
             "Complete StudentPlanarArm.forward in exercises/lesson05/kinematics.py"

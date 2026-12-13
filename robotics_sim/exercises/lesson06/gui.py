@@ -10,21 +10,22 @@ from robotics_sim.exercises.lesson05 import control as arm_exercise, kinematics 
 from robotics_sim.exercises.lesson05.gui import finite_vector
 from robotics_sim.sim.references.control import ReferencePoseController
 from robotics_sim.sim.references.planar_arm import ReferenceArmController, ReferencePlanarArm
-from robotics_sim.sim.references.mobile_geometry import ReferenceMobileGeometry, rotation
+from robotics_sim.sim.references.mobile_geometry import ReferenceMobileGeometry, arm_mount_pose
+from robotics_sim.geometry.transforms import transform_point
 from . import coordination as settings
 
 
 class MobileArmActivity:
-    extra_columns = ("phase", "q1_rad", "q2_rad", "tip_x_m", "tip_y_m",
-                     "target_x_m", "target_y_m", "residual_m", "reach_m",
+    extra_columns = ("phase", "q1_rad", "q2_rad", "tip_x_m", "tip_y_m", "tip_z_m",
+                     "target_x_m", "target_y_m", "target_z_m", "residual_m", "reach_m",
                      "model_error_m", "left_rad_s", "right_rad_s", "outcome")
 
     def __init__(self, world, model="reference"):
         self.world, self.model_name = world, model
         self.robot = DifferentialDriveRobot(world, Pose(x=settings.START[0], y=settings.START[1],
-                                                       z=0.15, yaw=settings.START[2]))
-        self.mount = finite_vector(settings.MOUNT, 2, "Mount")
-        self.target_xy = finite_vector(settings.TARGET, 2, "Target")
+                                                       z=settings.BASE_HEIGHT, yaw=settings.START[2]))
+        self.mount = finite_vector(settings.MOUNT, 3, "Mount")
+        self.target_xyz = finite_vector(settings.TARGET, 3, "Target")
         self.q = finite_vector(settings.INITIAL, 2, "Initial joints").copy()
         if np.any(np.abs(self.q) > math.pi):
             raise ValueError("Initial joints must be within [-pi, pi].")
@@ -49,28 +50,28 @@ class MobileArmActivity:
 
     @property
     def target(self):
-        return (*self.target_xy, self.height)
+        return tuple(self.target_xyz)
 
     @property
     def points(self):
         q1, _ = self.q
-        local = np.array([self.mount, self.mount + self.plant.l1 * np.array([math.cos(q1), math.sin(q1)]),
-                          self.mount + self.plant.forward(self.q)])
-        pose = self.robot.pose()
-        xy = local @ rotation(pose.yaw).T + [pose.x, pose.y]
-        return np.column_stack((xy, np.full(3, self.height)))
+        local = (np.zeros(3), self.plant.l1 * np.array([math.cos(q1), math.sin(q1), 0]),
+                 self.plant.forward_pose(self.q)[:3, 3])
+        T_w_m = self.robot.pose().matrix() @ arm_mount_pose(self.mount)
+        return np.array([transform_point(T_w_m, point) for point in local])
 
     @property
     def residual(self):
-        return float(np.linalg.norm(self.target_xy - self.points[-1, :2]))
+        return float(np.linalg.norm(self.target_xyz - self.points[-1]))
 
     @property
     def reach(self):
-        return float(np.linalg.norm(self.truth.target_in_arm(self.robot.pose(), self.target_xy, self.mount)))
+        local = self.truth.target_in_arm(self.robot.pose(), self.target_xyz, self.mount)
+        return float(np.linalg.norm(local[:2]))
 
     @property
     def extra_values(self):
-        return (self.phase, *self.q, *self.points[-1, :2], *self.target_xy, self.residual,
+        return (self.phase, *self.q, *self.points[-1], *self.target_xyz, self.residual,
                 self.reach, "" if self.model_error is None else self.model_error,
                 *self.robot.wheel_velocities, self.outcome)
 
@@ -93,22 +94,32 @@ class MobileArmActivity:
         if self.done:
             return
         pose = self.robot.pose()
-        tip = finite_vector(self.arm_model.forward(self.q), 2, 'Arm endpoint')
-        predicted = finite_vector(self.geometry.world_tip(pose, tip, self.mount), 2, "World endpoint")
-        local = finite_vector(self.geometry.target_in_arm(pose, self.target_xy, self.mount), 2, "Arm target")
-        self.model_error = max(float(np.linalg.norm(predicted - self.points[-1, :2])),
-                               float(np.linalg.norm(local - self.truth.target_in_arm(pose, self.target_xy, self.mount))))
-        self.predictions = ((*predicted, self.height),)
+        controlled_tip = finite_vector(self.arm_model.forward(self.q), 2, 'Arm endpoint')
+        tip_pose = np.asarray(self.arm_model.forward_pose(self.q), dtype=float)
+        if tip_pose.shape != (4, 4) or not np.all(np.isfinite(tip_pose)):
+            raise ValueError('Arm pose must be a finite 4 x 4 homogeneous matrix.')
+        tip = tip_pose[:3, 3]
+        predicted = finite_vector(self.geometry.world_tip(pose, tip, self.mount), 3, "World endpoint")
+        local = finite_vector(self.geometry.target_in_arm(pose, self.target_xyz, self.mount), 3, "Arm target")
+        self.model_error = max(float(np.linalg.norm(predicted - self.points[-1])),
+                               float(np.linalg.norm(controlled_tip - tip[:2])),
+                               float(np.linalg.norm(local - self.truth.target_in_arm(pose, self.target_xyz, self.mount))))
+        self.predictions = (tuple(predicted),)
         self.evaluated = True
         if self.model_error > 1e-6:
             self.outcome = "CHECK"
             self.stop()
             return
+        if abs(local[2]) > 1e-6:
+            self.outcome = "UNREACHABLE"
+            self.stop()
+            return
         if self.base_goal is None:
-            self.base_goal = finite_vector(self.geometry.choose_base_goal(pose, self.target_xy, self.mount,
+            self.base_goal = finite_vector(self.geometry.choose_base_goal(pose, self.target_xyz, self.mount,
                                                                          settings.REACH), 3, "Base goal")
-            goal_pose = Pose(x=self.base_goal[0], y=self.base_goal[1], yaw=self.base_goal[2])
-            radius = np.linalg.norm(self.truth.target_in_arm(goal_pose, self.target_xy, self.mount))
+            goal_pose = Pose(x=self.base_goal[0], y=self.base_goal[1], z=pose.z, yaw=self.base_goal[2])
+            goal_local = self.truth.target_in_arm(goal_pose, self.target_xyz, self.mount)
+            radius = np.linalg.norm(goal_local[:2])
             if not abs(self.plant.l1 - self.plant.l2) + 0.05 <= radius <= self.plant.l1 + self.plant.l2 - 0.05:
                 self.outcome = "UNREACHABLE"
                 self.stop()
@@ -128,7 +139,7 @@ class MobileArmActivity:
         elif self.residual <= self.eps_pos:
             self.phase = self.outcome = "DONE"
         else:
-            dq = finite_vector(self.arm_controller.joint_velocities(self.q, local), 2, 'Joint speeds')
+            dq = finite_vector(self.arm_controller.joint_velocities(self.q, local[:2]), 2, 'Joint speeds')
             if np.max(np.abs(dq)) > self.arm_controller.max_speed + 1e-9:
                 raise ValueError('The selected controller exceeded its joint-speed limit.')
             candidate = self.q + dt * dq

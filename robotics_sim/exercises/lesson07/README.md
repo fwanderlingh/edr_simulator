@@ -21,7 +21,7 @@ scene preview, rather than an automatically unlocked door. The room's inner
 dimensions are 8.8 by 7 m. Low walls make the interior visible while their
 collision geometry encloses the base.
 
-This is a static environment preview. The arm shares its link lengths, mounting
+This is a static environment preview. The arm shares its link lengths, manipulator-base
 frame, initial joints and desktop drawing with the mission. Zoom and
 `ARM_THICKNESS_SCALE` in `robotics_sim/app.py` affect both views identically.
 The joints stay at their initial angles; the switch, crates and medical kit are fixed props.
@@ -84,6 +84,15 @@ methods raise errors and stop the robot; they are not replaced by references.
 The supplied LiDAR and independent physical/arm plant verify measurements and
 events. The policy chooses goals; the existing controllers generate commands.
 
+The spatial geometry is the same as in Lesson 6: the mobile-base origin `O_b`
+is at 0.15 m above ground, and `ARM_MOUNT = (0.15, 0, 0.20)` contains the
+coordinates `^b O_m` of the manipulator-base origin in the mobile-base frame.
+The two frames have the same orientation. Compose their 4 x 4 poses with
+`arm.forward_pose(q)` to obtain the endpoint pose; its translation column is
+`^w O_e`. Crate and switch targets are lifted to world points `(x_g, y_g, 0.35)`
+before calling the Lesson 6 transformations. Only the first two local target
+coordinates are passed to the arm controller, after checking the local height.
+
 The mission includes the supplied LiDAR at 10 Hz. During `NAVIGATE`, its current
 scan is passed to your `StudentSectors.summarize`, then to
 `StudentObstacleSupervisor.command` and the pose controller. The desktop scene
@@ -101,6 +110,8 @@ actual classes, parameters and call counts.
 Common limits are 5 rad/s per wheel (radius 0.12 m, track 0.42 m), 1 rad/s per
 arm joint, two 0.5 m links and a conservative base radius of 0.35 m. The endpoint
 must remain within 0.05 m of each target with the base stationary for 0.20 s.
+This mission interaction tolerance is distinct from the 0.01 m endpoint
+tolerance used in the Lesson 6 exercise.
 Only the blocking crate moves to deposit `(-3.6,-2.8)`; other crates remain
 obstacles. The switch opens the door only after crate removal. Success requires
 the base to cross the opening fully, then stop outside. Tune gains, thresholds
