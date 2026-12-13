@@ -57,6 +57,30 @@ class HoldPolicy:
         return MissionCommand()
 
 
+@pytest.mark.solution
+def test_completed_mission_runs_in_the_normal_desktop_session():
+    from robotics_sim.session import ActivitySession
+
+    session = ActivitySession('7', 'escape_room_mission', duration=120)
+    try:
+        session.start()
+        while session.state == 'Running':
+            session.step()
+        room = session.laboratory.room
+        assert session.outcome == 'DONE' and room.collisions == 0
+        assert [event['event'] for event in room.events] == [
+            'CRATE_MOVED', 'SWITCH_ACTIVATED', 'ESCAPED']
+        metadata = room.components.metadata()
+        assert all(name.rsplit('.', 1)[-1].startswith('Student')
+                   for name in metadata['implementations'].values())
+        assert all(metadata['calls'][name] > 0 for name in (
+            'supervisor.command', 'joint_velocities', 'choose_base_goal',
+            'world_tip', 'target_in_arm'))
+        assert room.robot.wheel_velocities == (0, 0)
+    finally:
+        session.close()
+
+
 def test_unfinished_student_policy_raises_and_stops_without_fallback(unfinished_policy):
     with EscapeRoom() as room:
         with pytest.raises(NotImplementedError, match='StudentEscapeController.command'):

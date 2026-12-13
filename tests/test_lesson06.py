@@ -83,7 +83,11 @@ def test_reference_positions_base_then_reaches_without_moving_base(monkeypatch, 
         session.close()
 
 
-def test_student_opens_before_evaluation_and_reload_stays_registered():
+def test_student_opens_before_evaluation_and_reload_stays_registered(monkeypatch):
+    def unfinished(*args):
+        raise NotImplementedError('Complete world_tip in lesson06/coordination.py')
+
+    monkeypatch.setattr(coordination.StudentMobileGeometry, 'world_tip', unfinished)
     assert "exercises.lesson06.gui" in LESSON_MODULES["6"]
     session = ActivitySession("6", exercise_model="student")
     try:

@@ -10,7 +10,7 @@ from ._runtime import EscapeController
 
 # Settings are read on construction, including after Reload exercise.
 INITIAL_PHASE = "START"
-REACH = 0.78             # desired target distance in the arm mounting frame [m]
+REACH = 0.78             # desired target distance in the manipulator-base frame [m]
 WAYPOINTS = ()          # optional navigation poses (x [m], y [m], yaw [rad])
 EXIT_WAYPOINTS = ()     # optional exit navigation poses, with the same units
 
@@ -32,4 +32,4 @@ class StudentEscapeController(EscapeController):
         are already available. Complete this method without writing __init__.
         """
         # TODO: coordinate navigation, positioning, interaction and exit.
-        raise NotImplementedError("Complete StudentEscapeController.command in lesson07/mission.py")
+        raise NotImplementedError("Mission not implemented: complete StudentEscapeController.command in lesson07/mission.py")

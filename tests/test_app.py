@@ -122,7 +122,9 @@ def test_lesson4_stages_use_the_same_ui_with_explicit_model_labels(tmp_path, mon
 @desktop_process
 def test_mobile_arm_ui_selects_geometry_and_renders_both_phases(tmp_path):
     import tkinter as tk
+    from unittest.mock import patch
     from robotics_sim.app import SimulatorApp
+    from robotics_sim.exercises.lesson06 import coordination
 
     root = tk.Tk()
     root.withdraw()
@@ -137,11 +139,13 @@ def test_mobile_arm_ui_selects_geometry_and_renders_both_phases(tmp_path):
         app._render()
         app.reload_exercise()
         assert app.session.lesson == "6" and app.session.sim.time == 0
-        app.exercise_model.set("student")
-        app.load_task()
-        app.single_step()
-        assert not app.session.laboratory.evaluated
-        assert app.session.robot.wheel_velocities == (0, 0)
+        with patch.object(coordination.StudentMobileGeometry, "world_tip",
+                          side_effect=NotImplementedError("Complete world_tip")):
+            app.exercise_model.set("student")
+            app.load_task()
+            app.single_step()
+            assert not app.session.laboratory.evaluated
+            assert app.session.robot.wheel_velocities == (0, 0)
     finally:
         app.close()
 
@@ -1123,6 +1127,54 @@ def test_compact_layout_keeps_viewport_and_activity_controls_visible(tmp_path):
         assert float(app.progress.cget("value")) == pytest.approx(100)
     finally:
         app.close()
+
+
+@pytest.mark.solution
+@desktop_process
+def test_completed_escape_mission_runs_in_the_normal_gui(tmp_path):
+    import tkinter as tk
+    from robotics_sim.app import SimulatorApp
+
+    root = tk.Tk()
+    root.withdraw()
+    app = SimulatorApp(root, lesson='7', task='escape_room_mission', duration=120,
+                       settings_path=tmp_path / 'mission.json')
+    try:
+        app.single_step()
+        assert app.session.sim.steps == 1 and not app._notice
+        app.toggle_running()
+        while app.session.state == 'Running':
+            app.session.step()
+        app._update_status()
+        app._render()
+        assert app.session.outcome == 'DONE'
+        assert app.session.laboratory.room.collisions == 0
+        assert not app._notice
+    finally:
+        app.close()
+
+
+@desktop_process
+def test_unimplemented_escape_mission_shows_the_normal_warning(tmp_path):
+    import tkinter as tk
+    from unittest.mock import patch
+    from robotics_sim.app import SimulatorApp
+    from robotics_sim.exercises.lesson07 import mission
+
+    root = tk.Tk()
+    root.withdraw()
+    with patch.object(mission.StudentEscapeController, 'command',
+                      side_effect=NotImplementedError('Mission not implemented')):
+        app = SimulatorApp(root, lesson='7', task='escape_room_mission', duration=120,
+                           settings_path=tmp_path / 'unfinished-mission.json')
+        try:
+            assert app.session.state == 'Ready'
+            app.single_step()
+            assert 'not implemented' in app.status.get().lower()
+            assert app.session.sim.steps == 0
+            assert app.session.robot.wheel_velocities == (0, 0)
+        finally:
+            app.close()
 
 
 @desktop_process

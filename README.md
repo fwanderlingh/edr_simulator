@@ -337,6 +337,11 @@ instructor mode. Reload also refreshes the prerequisite Lesson 3–6 methods.
 Export CSV additionally writes an adjacent folder with trajectory, event and
 result JSON files. The scene-preview task remains available separately.
 
+In the course repository this activity includes the completed mission and its
+prerequisite Student methods, ready to run in the normal GUI. The public export
+restores the unfinished exercises. Opening the exported mission shows its scene;
+Start or Step reports **not implemented** until `command()` is completed.
+
 The supplied environment provides the initially closed door, verified geometric
 events and metric logging. Terminal runs remain available with the simulator's
 Python environment:

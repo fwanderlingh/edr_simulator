@@ -49,6 +49,13 @@ your saved Student controllers from Lessons 3–6. Reload refreshes all these
 files. There is no example mode: the activity runs the current Student files.
 Export CSV also saves a folder with the trajectory, events and result JSON.
 
+The course repository includes the completed mission and its prerequisite
+Student methods, so this same activity runs directly in the normal GUI.
+The public student export replaces them with TODO exercises: the scene opens,
+but Start or Step shows **Exercise not implemented yet: Mission not implemented**
+until `StudentEscapeController.command` is completed. No benchmark or separate
+PyBullet window is needed for the normal desktop activity.
+
 The file follows the earlier controller exercises: `StudentEscapeController`
 inherits the supplied `EscapeController` from [`_runtime.py`](_runtime.py).
 Only `command` is an exercise. Set `INITIAL_PHASE`, `REACH`, `WAYPOINTS` and
