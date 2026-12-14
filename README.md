@@ -484,38 +484,6 @@ connection; the context manager disconnects it even if an exercise raises an
 exception. All backend calls belong to `sim/` or `robots/`. Geometry and exercise
 code do not call PyBullet.
 
-## Next increments
-
-The app provides the practical activities for Lessons 1–6. The course ends
-with the mobile-manipulator lesson and a separate autonomous project:
-
-| Lesson | Learning goal and next laboratory activity |
-| --- | --- |
-| 6 | Final taught lab: combine base and arm transforms, choose a reachable base pose and reach the target. |
-| 7 (project) | Complete the mission state machine using actual Student controllers in the supplied event/metrics environment; submit code and a performance report in a ZIP. |
-
-Each new block should expose a small Python interface so a student implementation
-can replace the reference without editing the simulation loop. The first such
-interface is `setup(world)` plus `update(robot, time, dt)`; later controller and
-estimator interfaces can be added as the activities require them.
-
-The mobile-base and sensor activities declare robots and issue commands inside
-their lesson folders. Lesson 1 has one file per preview (`straight.py`, `circle.py`,
-`square.py`); Lessons 2, 3, and 4 each use `activity.py`, whose `task` argument
-selects the UI example. Lesson 4 also declares obstacles and attaches sensors
-there. The UI lists these paths in bold alongside the formula exercise file.
-Edit and save the source, then click **Reload exercise** to load changes.
-
-The simulation core already supports `sim.register_robot(name, robot,
-update=callback)` before the first step. Robots must belong to the same world
-and have unique names and bodies. Each callback receives its robot, simulation
-time, and timestep; all callbacks run before commands are applied and the shared
-world advances once. `sim.stop()` clears commands for every registered robot.
-`sim.robot` remains the primary robot used by today's UI and CSV output;
-`sim.robots` exposes a read-only registry. Multi-robot selection, labels, and
-measurements remain future UI work. Existing `program=` command sources remain
-supported for compatibility, but new examples use explicit `update` callbacks.
-
 Backend reference: [official PyBullet quickstart guide](https://github.com/bulletphysics/bullet3/blob/master/docs/pybullet_quickstart_guide/PyBulletQuickstartGuide.md.html).
 
 ## Saved settings (Windows and Ubuntu)
