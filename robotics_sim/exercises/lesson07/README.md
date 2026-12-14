@@ -131,15 +131,25 @@ toward simulated mission time. Success requires
 the base to cross the opening fully, then stop outside. Tune gains, thresholds
 and routes while retaining these common limits and event conditions.
 
-Submit a ZIP with source code, README/run instructions, configuration,
-trajectory/event CSV logs, result JSON files and a short PDF performance report (about 2–4 pages).
-Record every attempt, including failures: success, simulated completion time,
-collision episodes and base path length. Use the EDR.07 protocol for repeated
-runs. The rubric is **mission completed: 50; completion time: 25; collisions
+Submit **one recorded mission run** in a ZIP containing the entire
+`robotics_sim/exercises/` folder, a `parametri.txt` file listing the actual
+settings, a short PDF report (about 2–4 pages), and that run's `trajectory.csv`.
+Keep the original exercise folder structure, including `lesson07/mission.py`
+and the Student implementations from earlier lessons. `mission.py` alone
+does not contain all the code executed by the mission. List authors, simulator
+version, gains, thresholds, tolerances, waypoints, desired target distance,
+time limit, simulation step, any random seed, and whether kit collection is enabled.
+No README or run instructions are required; verification uses the course
+simulator's standard workflow. `events.csv` and `result.json` are optional.
+You may test freely during development; submit only the selected run and its
+matching code and settings. Report its actual outcome, simulated time,
+collision episodes and base path length, and include a trajectory or endpoint
+error plot from the CSV. Discuss any failure explicitly. The rubric is
+**mission completed: 50; completion time: 25; collisions
 avoided: 15; path efficiency: 10**, totalling 100. Collecting the optional medical
 kit and completing the escape earns **10 additional bonus points**, for a maximum
-of **110**. Compare time and path metrics separately for runs with and without
-the bonus detour.
+of **110**. State whether the submitted run includes the bonus detour;
+its time and path metrics must include that part of the mission.
 
 Use `REACH` with `target="medkit"` at the handle centre `(3.20, -2.35, 0.35)`, with the same
 stationary-base and 0.20 s dwell conditions. Only the environment sets
